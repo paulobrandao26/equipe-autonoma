@@ -74,8 +74,8 @@ h1, h2, h3 { font-weight: 700; line-height: 1.25; letter-spacing: -.015em; }
 /* Estrutura. No celular, uma parte por vez; no computador, lado a lado */
 #grupo { height: 100dvh; display: grid; grid-template: "barra" auto "parte" minmax(0, 1fr) "abas" auto / minmax(0, 1fr); }
 #barra { grid-area: barra; display: flex; align-items: center; gap: .25rem; padding: max(.25rem, env(safe-area-inset-top)) .75rem 0; background: var(--faixa); color: #fff; box-shadow: 0 2px 0 #1b252e, 0 7px 10px rgb(0 0 0 / .32), inset 0 1px 0 rgb(255 255 255 / .16); z-index: 4; }
-#barra img { display: none; border-radius: 7px; margin-right: .75rem; }
-#barra button { min-height: 48px; padding: 0 .625rem; border-radius: 0; background: none; color: #d5dce3; font-size: .9375rem; font-weight: 550; white-space: nowrap; }
+#barra img { flex: none; border-radius: 10px; margin-right: .25rem; box-shadow: 1px 1px 0 #1b252e, 2px 2px 0 #1b252e, 3px 4px 5px rgb(0 0 0 / .4); }
+#barra button { min-height: 48px; padding: 0 .4375rem; border-radius: 0; background: none; color: #d5dce3; font-size: .875rem; font-weight: 550; white-space: nowrap; }
 #barra button:hover { color: #fff; }
 #barra button:focus-visible { outline-color: #fff; outline-offset: -5px; }
 #barra #grupos [aria-current] { color: #fff; background: #1b252e; box-shadow: inset 0 -4px var(--amarelo), inset 2px 3px 5px rgb(0 0 0 / .5), inset -1px 0 0 rgb(255 255 255 / .12); }
@@ -397,8 +397,8 @@ pre { overflow: auto; padding: 1rem 1.25rem 1.5rem; font: .875rem/1.55 ui-monosp
   .painel { margin: auto; border-radius: 16px; }
   .quadros { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .produtos { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 1.250rem 1.125rem; }
-  #barra img { display: block; }
-  #barra button { padding: 0 1rem; }
+  #barra img { margin-right: .75rem; }
+  #barra button { padding: 0 1rem; font-size: .9375rem; }
   #abas button { flex: none; padding: 0 1.500rem; }
   #vitrine, #painel { padding-inline: 1.500rem; }
   #loja > header { padding-inline: 1.500rem; }
@@ -431,7 +431,7 @@ pre { overflow: auto; padding: 1rem 1.25rem 1.5rem; font: .875rem/1.55 ui-monosp
 @media (max-width: 24rem) {
   #barra { gap: 0; padding-inline: .25rem; }
   #grupos { flex-wrap: nowrap; }
-  #barra button { padding: 0 .4375rem; font-size: .8125rem; }
+  #barra button { padding: 0 .3125rem; font-size: .8125rem; }
   #passar-dia { padding: 0 .75rem; font-size: .875rem; }
   #loja > header h1 { font-size: 1rem; }
   #dia-loja { font-size: .8125rem; }
@@ -443,3 +443,9 @@ pre { overflow: auto; padding: 1rem 1.25rem 1.5rem; font: .875rem/1.55 ui-monosp
   .sinal { padding-inline: .375rem; font-size: .75rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+/* Os menores celulares: a barra cabe em uma linha só */
+@media (max-width: 21.5rem) {
+  #barra img { width: 34px; height: 34px; margin-right: 0; }
+  #grupos { display: flex; }
+  #barra button { padding: 0 .1875rem; font-size: .75rem; }
+}
