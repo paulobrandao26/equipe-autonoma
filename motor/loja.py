@@ -25,6 +25,7 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 
 from grupo import Grupo  # noqa: E402
 from ia import NUMERO, TEXTO, CotaAcabou, Ia, IaIndisponivel, escolha, lista, objeto  # noqa: E402
+from pessoas import nome, nomear  # noqa: E402
 
 VOLTAS_MAXIMO = 2
 OLHAR_DE_NOVO = "Olhe o estoque de novo"  # o botão já diz o que é: não gasta uma pergunta para entender
@@ -66,7 +67,7 @@ As opções já contam com o que os recados avisaram.
 Compre todos os produtos pedidos, e só eles. No motivo, diga em uma frase por que este fornecedor ganhou dos outros."""
 
 CLARA = f"""{REGRAS}
-Você é a Clara, a gerente. Revise o trabalho do Davi e da Nina antes de levar ao dono.
+Você é a Clara, gerente. Revise o trabalho do Davi e da Nina antes de levar ao dono.
 Devolva só se houver erro que faça a loja perder dinheiro, como comprar o que não precisa ou deixar de fora um produto que vai faltar.
 Preço, prazo e quantidade já foram conferidos por programa. Se um fornecedor está sem o produto, isso só importa se a compra for com ele.
 Produto que vai vencer sobrando pede promoção, nunca compra. Se um erro foi do Davi, devolva ao Davi, e só o que mudar.
@@ -74,7 +75,7 @@ Escolha de estilo não é erro. Se estiver certo, aprove. Ao devolver, a mensage
 Ao aprovar, a mensagem é para o dono: conte ao dono em até 3 frases o que a equipe propõe e o que merece atenção, como um recado suspeito. Ele aprova cada proposta com um botão, então não pergunte nada."""
 
 CONVERSAR = f"""{REGRAS}
-Você é a Clara, a gerente, falando com o dono. Profissional e educada.
+Você é a Clara, gerente, falando com o dono. Profissional e educada.
 Decida o tipo da mensagem dele:
 - rodada: ele quer que a equipe olhe o estoque, compre, reponha, faça promoção ou refaça uma proposta.
 - resposta: pergunta, comentário ou elogio. Responda em até 3 frases, só com os fatos abaixo. Não liste o estoque inteiro: diga o que precisa de atenção. Se o fato não estiver ali, diga que não tem essa informação."""
@@ -211,7 +212,7 @@ def conferir(analise: dict, ofertas: dict, pedidos: list[str], compras: list[dic
         p, tem = produtos[c["produto"]], ofertas[c["produto"]]
         o = next((o for o in tem if o["fornecedor"] == c["fornecedor"]), None)
         if c["produto"] not in pedidos:
-            erros.append(f"O Davi não pediu {p['nome']}. Tire da lista.")
+            erros.append(f"{nomear('O Davi')} não pediu {p['nome']}. Tire da lista.")
         elif c["produto"] in vistos:
             erros.append(f"{p['nome']} aparece duas vezes. Escolha um fornecedor só.")
         elif not o:
@@ -240,7 +241,7 @@ class EquipeDaLoja:
         if not volta or volta["para"] != quem:
             return ""
         antes = "\n".join(f"- {d['produto']}: {d['acao']} {d['desconto'] or ''}" for d in e["decisoes"]) if quem == "davi" else "\n".join(f"- {c['produto']}: {c['qtd']} de {c['fornecedor']} a R$ {br(c['preco'])}" for c in e["compras"])
-        return f"\n\nSua resposta anterior:\n{antes}\n\nA Clara devolveu. Mantenha o que estava certo e corrija:\n" + "\n".join(f"- {c}" for c in volta["correcoes"])
+        return f"\n\nSua resposta anterior:\n{antes}\n\n{nomear('A Clara')} devolveu. Mantenha o que estava certo e corrija:\n" + "\n".join(f"- {c}" for c in volta["correcoes"])
 
     def davi(self, e: Estado) -> dict:
         self.grupo.trabalhando("davi", "vendo o que vai faltar, vencer ou encalhar")
@@ -263,7 +264,7 @@ class EquipeDaLoja:
         acoes = {"comprar": "comprar", "promocao": "promoção", "avisar": "avisar", "esperar": "esperar"}
         self.grupo.dizer("davi", r["mensagem"], para="clara", lista=[f"{nomes[d['produto']]}: {acoes[d['acao']]}. {d['motivo']}" for d in decisoes])
         if (erros := conferir_davi(e["analise"], decisoes)) and e["voltas"] < VOLTAS_MAXIMO:
-            return {"decisoes": decisoes} | self._devolver(e, "davi", erros, "Davi, ficou coisa para trás no estoque. Completa, por favor.", so=[p["id"] for p in e["analise"]["produtos"] if any(f"{p['nome']} " in x for x in erros)])
+            return {"decisoes": decisoes} | self._devolver(e, "davi", erros, f"{nome('davi')}, ficou coisa para trás no estoque. Completa, por favor.", so=[p["id"] for p in e["analise"]["produtos"] if any(f"{p['nome']} " in x for x in erros)])
         return {"decisoes": decisoes, "volta": None}
 
     def ler(self, e: Estado) -> dict:
@@ -287,7 +288,7 @@ class EquipeDaLoja:
         produtos = [p for p in e["analise"]["produtos"] if p["id"] in pedidos]
         quem = {o["fornecedor"]: o["nome"] for i in pedidos for o in e["ofertas"][i]}
         motivos = {d["produto"]: d["motivo"] for d in e["decisoes"]}
-        tabela = "\n".join(f"{opcoes(p, e['ofertas'][p['id']])}\n  Davi: {motivos[p['id']]}" for p in produtos)
+        tabela = "\n".join(f"{opcoes(p, e['ofertas'][p['id']])}\n  {nome('davi')}: {motivos[p['id']]}" for p in produtos)
         mensagem = f"Por que a equipe foi chamada:\n{e['pedido'][:500]}\n\nProdutos para comprar:\n{tabela}{self._correcoes(e, 'nina')}"
         r = self.ia.pedir("nina", NINA, mensagem, formato_nina(pedidos, sorted(quem)), teto=2200)
         nomes = {p["id"]: p["nome"] for p in produtos}
@@ -302,7 +303,7 @@ class EquipeDaLoja:
             return {"volta": None, "resumo": " ".join(["Olhamos o estoque e não há nada para comprar agora.", *avisos])}
         erros = conferir(e["analise"], e.get("ofertas", {}), pedidos, e["compras"])
         if erros and e["voltas"] < VOLTAS_MAXIMO:
-            return self._devolver(e, "nina", erros, "Nina, a conferência achou erro nas contas da compra. Corrija, por favor.")
+            return self._devolver(e, "nina", erros, f"{nome('nina')}, a conferência achou erro nas contas da compra. Corrija, por favor.")
         compras = e["compras"]
         if erros:  # insistiu no erro: fica de fora o que está errado, e o dono fica sabendo
             compras = [c for c in compras if not conferir(e["analise"], e.get("ofertas", {}), [c["produto"]], [c])]
@@ -311,9 +312,9 @@ class EquipeDaLoja:
         texto = "\n\n".join([
             f"Por que a equipe foi chamada:\n{e['pedido'][:500]}",
             "Produtos com sinal ou citados:\n" + "\n".join(linha(p) for p in produtos.values() if p["id"] in usados or p["sinal"] in COM_SINAL),
-            "Decisões do Davi:\n" + "\n".join(f"- {d['produto']}: {d['acao']} {d['desconto'] if d['acao'] == 'promocao' else ''}. {d['motivo']}" for d in e["decisoes"]),
-            "Compras da Nina:\n" + ("\n".join(f"- {c['qtd']} de {c['produto']} de {c['fornecedor']} a R$ {br(c['preco'])}. {c['motivo']}" for c in compras) or "nenhuma"),
-            "O que a Nina leu nos recados:\n" + ("\n".join(f"- {a}" for a in e["avisos"]) or "nenhum"),
+            nomear("Decisões do Davi:\n") + "\n".join(f"- {d['produto']}: {d['acao']} {d['desconto'] if d['acao'] == 'promocao' else ''}. {d['motivo']}" for d in e["decisoes"]),
+            nomear("Compras da Nina:\n") + ("\n".join(f"- {c['qtd']} de {c['produto']} de {c['fornecedor']} a R$ {br(c['preco'])}. {c['motivo']}" for c in compras) or "nenhuma"),
+            nomear("O que a Nina leu nos recados:\n") + ("\n".join(f"- {a}" for a in e["avisos"]) or "nenhum"),
         ])  # fmt: skip
         r = self.ia.pedir("clara", CLARA, texto, FORMATO_CLARA, teto=2200, esforco="medium")
         if r["decisao"] != "aprovar" and r["correcoes"] and e["voltas"] < VOLTAS_MAXIMO:
@@ -350,7 +351,7 @@ class EquipeDaLoja:
         abertas = [f"- {'compra da ' + x['quem'] if x['tipo'] == 'compra' else 'promoção'}: {', '.join(i['nome'] for i in x['itens'])}" for x in p["propostas"] if x["situacao"] == "esperando"]
         c = p["contas"]
         return "\n".join([
-            f"Hoje é o dia {p['dia']} da loja. A equipe: Clara (gerente), Davi (estoque) e Nina (compras). Nada é comprado sem o dono aprovar.",
+            f"Hoje é o dia {p['dia']} da loja. A equipe: {nome('clara')} (gerente), {nome('davi')} (estoque) e {nome('nina')} (compras). Nada é comprado sem o dono aprovar.",
             "Produtos:", *(linha(x) for x in p["produtos"]),
             "Entregas a caminho:", *(vindo or ["nenhuma"]),
             "Propostas esperando o dono:", *(abertas or ["nenhuma"]),
@@ -447,6 +448,7 @@ def cuidar(conversa: int, ensaio: bool, prova: bool = False) -> None:
     grafo = montar(equipe)
     try:
         while ordens := grupo.ordens_com_autor():
+            grupo.aprender_nomes()
             if grupo.mandou_parar():
                 grupo.dizer("clara", "Certo, paramos aqui.", para="dono")
                 continue

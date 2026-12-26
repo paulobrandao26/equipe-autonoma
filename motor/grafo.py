@@ -11,6 +11,7 @@ from langgraph.graph import END, START, StateGraph
 import agentes as a
 from estante import Estante
 from oficina import TELAS, Oficina, conferir
+from pessoas import nome, nomear
 
 PUBLICAR = re.compile(r"^\s*(pode\s+)?(publicar|publica|publique)\s*[.!]*\s*$", re.I)
 AGORA_NAO = re.compile(r"^\s*(não publicar|deixar para depois)\s*[.!]*\s*$", re.I)
@@ -101,10 +102,10 @@ def situacao(e: Estado) -> str:
     elif e.get("fim") == "ajuda":
         fase = "Parado: uma parte voltou vezes demais, e a equipe espera uma decisão do dono."
     elif volta:
-        fase = f"Em andamento. Voltou para {volta['para']} refazer: {textwrap.shorten(volta['correcoes'][0], 300, placeholder='...')}"
+        fase = f"Em andamento. Voltou para {nome(volta['para'])} refazer: {textwrap.shorten(volta['correcoes'][0], 300, placeholder='...')}"
     else:
         fase = "Em andamento."
-    feito = [nome for nome, chave in (("API", "api.js"), ("telas", "tela.js"), ("testes", "api.teste.mjs"), ("relatório de segurança", "relatorio.md")) if arquivos.get(chave)]
+    feito = [parte for parte, chave in (("API", "api.js"), ("telas", "tela.js"), ("testes", "api.teste.mjs"), ("relatório de segurança", "relatorio.md")) if arquivos.get(chave)]
     return "\n".join([
         f"App: {e['plano']['nome']}. {e['plano']['resumo']}",
         f"Fase: {fase}",
@@ -130,7 +131,7 @@ class Equipe:
             if not PUBLICAR.match(texto):
                 lista = self.estante.lista() if self.estante else []
                 guardados = "\nApps já feitos:\n" + "\n".join(lista) if lista else ""
-                pergunta = f"Sobre a equipe:\n{a.SOBRE_A_EQUIPE}\n\nSituação do trabalho:\n{situacao(e)}{guardados}\n\nConversa até aqui:\n{self.grupo.conversa()}\n\nMensagem do dono:\n{texto}"
+                pergunta = f"Sobre a equipe:\n{nomear(a.SOBRE_A_EQUIPE)}\n\nSituação do trabalho:\n{situacao(e)}{guardados}\n\nConversa até aqui:\n{self.grupo.conversa()}\n\nMensagem do dono:\n{texto}"
                 r = self.ia.pedir("marta", f"{a.MARTA}\n{a.CONVERSAR}", pergunta, a.CONVERSA, teto=1000)
                 if r["tipo"] != "ordem":
                     if NAO_SEI.match(r["mensagem"]):  # resposta que não ajuda ninguém
@@ -227,13 +228,12 @@ class Equipe:
         return {"arquivos": {**e["arquivos"], **novos}, "front_feito": True}
 
     def _revisar(self, e: Estado, quem: str, nomes: tuple[str, ...]) -> dict:
-        self.grupo.trabalhando("marta", f"revisando o trabalho {'do Bento' if quem == 'bento' else 'da Lia'}")
+        self.grupo.trabalhando("marta", nomear(f"revisando o trabalho {'do Bento' if quem == 'bento' else 'da Lia'}"))
         problemas = [p for n in nomes for p in conferir(n, e["arquivos"].get(n, ""))]
         if problemas:  # regra fixa quebrada: nem precisa gastar IA
-            nome = "Bento" if quem == "bento" else "Lia"
-            return self._devolver(e, "marta", quem, problemas, f"{nome}, isso quebra uma regra do projeto. Arruma, por favor.")
+            return self._devolver(e, "marta", quem, problemas, f"{nome(quem)}, isso quebra uma regra do projeto. Arruma, por favor.")
         if quem == "bento" and (problemas := conferir_rotas(e["plano"], e["arquivos"])):
-            return self._devolver(e, "marta", "bento", problemas, "Bento, chamei as rotas com os exemplos do plano e nem todas responderam como combinado.")
+            return self._devolver(e, "marta", "bento", problemas, f"{nome('bento')}, chamei as rotas com os exemplos do plano e nem todas responderam como combinado.")
         ordens = self.ordens(e, com_publicar=False)  # o dono pode falar no meio do trabalho
         pedidos = e["pedidos"] + ordens
         novo = {**e, "pedidos": pedidos}
@@ -306,9 +306,9 @@ class Equipe:
 
     def seguranca(self, e: Estado) -> dict:
         self.grupo.trabalhando("iris", "procurando falhas")
-        for nome in ("api.js", *TELAS):  # as regras fixas valem de novo, no código que vai ao ar
-            if problemas := conferir(nome, e["arquivos"].get(nome, "")):
-                quem = "bento" if nome == "api.js" else "lia"
+        for arquivo in ("api.js", *TELAS):  # as regras fixas valem de novo, no código que vai ao ar
+            if problemas := conferir(arquivo, e["arquivos"].get(arquivo, "")):
+                quem = "bento" if arquivo == "api.js" else "lia"
                 return self._devolver(e, "iris", quem, problemas, "Achei um problema de segurança antes de publicar.")
         respostas, mensagem = self._conferir_itens(e)
         itens = a.itens_de_seguranca()
@@ -335,7 +335,7 @@ class Equipe:
             pedidos = "\n".join(f"{n}. {item}" for n, item in faltam.items())
             r = self.ia.pedir(
                 "iris", a.IRIS + a.documentos("iris"),
-                f"{self._contexto(e)}\n\n{codigo}\n\nFatos conferidos pelo programa:\n{a.FATOS}\n\nItens para responder:\n{pedidos}",
+                f"{self._contexto(e)}\n\n{codigo}\n\nFatos conferidos pelo programa:\n{nomear(a.FATOS)}\n\nItens para responder:\n{pedidos}",
                 a.SEGURANCA, teto=3000,
             )  # fmt: skip
             if not respostas:
@@ -347,7 +347,7 @@ class Equipe:
                     respostas[i["numero"]] = {k: i[k] for k in ("situacao", "quem", "prova")}
                     del faltam[i["numero"]]
         for n in faltam:
-            respostas[n] = {"situacao": "pendente", "quem": "dono", "prova": "A Íris não respondeu este item. Ele não foi conferido."}
+            respostas[n] = {"situacao": "pendente", "quem": "dono", "prova": nomear("A Íris não respondeu este item. Ele não foi conferido.")}
         return respostas, mensagem
 
     def devops(self, e: Estado) -> dict:
@@ -411,8 +411,8 @@ def para_onde(seguir):
 
 def montar(equipe: Equipe):
     g = StateGraph(Estado)
-    for nome in ("planejar", "back_end", "revisar_back", "front_end", "revisar_front", "qa", "seguranca", "devops", "entregar", "pedir_ajuda"):
-        g.add_node(nome, getattr(equipe, nome))
+    for no in ("planejar", "back_end", "revisar_back", "front_end", "revisar_front", "qa", "seguranca", "devops", "entregar", "pedir_ajuda"):
+        g.add_node(no, getattr(equipe, no))
     g.add_edge(START, "planejar")
     g.add_edge("planejar", "back_end")
     g.add_edge("back_end", "revisar_back")

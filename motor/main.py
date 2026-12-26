@@ -75,6 +75,7 @@ def cuidar(conversa: int, ensaio: bool) -> None:
 
     while True:
         try:
+            grupo.aprender_nomes()
             projeto = grupo.projeto()
             ordens = equipe.ordens(projeto)
             if not ordens:

@@ -5,6 +5,7 @@ import re
 import time
 
 import agentes as a
+from pessoas import nomear
 
 PLANO = {
     "novo": True, "base": "", "nome": "Lista de compras", "apelido": "lista-de-compras",
@@ -210,6 +211,10 @@ class IaDeEnsaio:
         return opcoes[min(n, len(opcoes) - 1)]
 
     def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 0) -> dict:
+        r = self._responder(agente, sistema, mensagem, formato)
+        return {**r, "mensagem": nomear(r["mensagem"])} if "mensagem" in r else r
+
+    def _responder(self, agente: str, sistema: str, mensagem: str, formato: dict) -> dict:
         time.sleep(self.pausa)
         if formato is a.PLANO:
             self.vez = {}

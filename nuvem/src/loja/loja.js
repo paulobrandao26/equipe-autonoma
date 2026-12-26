@@ -1,6 +1,7 @@
 // A loja guardada na nuvem. O estado inteiro é um registro só: ou a mudança vale toda, ou não vale nada.
 import { DurableObject } from 'cloudflare:workers'
 import { analisar, corrigirProva, criarLoja, decidir, lojaDaProva, painel, passarDia, pendencias, propor, vender } from './regras.js'
+import { nomear } from '../../public/pessoas.js'
 
 const ACORDADAS_POR_DIA = 10 // a cota grátis de IA é dividida com o grupo de desenvolvimento
 const MEDINDO = 15 * 60_000
@@ -111,7 +112,7 @@ export async function umDia(grupo, loja) {
   const r = await loja.passarDia()
   const partes = [`Dia ${r.dia} da loja. Ontem vendeu ${dinheiroCheio(r.vendido)}.`, ...r.fatos]
   if (!r.precisa) partes.push('Nada para decidir hoje, então a equipe não foi acordada.')
-  else if (!r.acorda) partes.push('A equipe já foi acordada 10 vezes hoje. Para não gastar a cota grátis de IA, ela volta amanhã. Se precisar antes, escreva para a Clara.')
+  else if (!r.acorda) partes.push(nomear((await grupo.pessoas()).perfis, 'A equipe já foi acordada 10 vezes hoje. Para não gastar a cota grátis de IA, ela volta amanhã. Se precisar antes, escreva para a Clara.'))
   const volta = await grupo.evento(partes.join('\n'), r.acorda)
   await grupo.avisar({ loja: true })
   return { texto: r.acorda ? `O dia passou. ${chamada(volta)}` : 'O dia passou. Nada para decidir agora.', dia: r.dia }
@@ -147,7 +148,7 @@ export async function rotasDaLoja({ rota, url, request, quem, conversa, grupo, l
   }
   if (rota === 'POST /api/loja/dia') return json(await umDia(grupo, loja))
   if (rota === 'POST /api/loja/chamar') {
-    if (!(await loja.podeAcordar())) return json({ erro: 'A equipe já foi acordada 10 vezes hoje. Escreva para a Clara se precisar.' }, 429)
+    if (!(await loja.podeAcordar())) return json({ erro: nomear((await grupo.pessoas()).perfis, 'A equipe já foi acordada 10 vezes hoje. Escreva para a Clara se precisar.') }, 429)
     return json({ texto: chamada(await grupo.evento('O dono pediu uma olhada no estoque.', true)) })
   }
   if (rota === 'POST /api/loja/recomecar') {

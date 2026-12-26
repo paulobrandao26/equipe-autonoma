@@ -1,5 +1,5 @@
 // A parte da loja: vitrine, painel e propostas. As contas vêm prontas do servidor; aqui só se desenha.
-import { $, criar, desenho, enviar, pedir, avisar, confirmar, naLoja, trocarVista, verEquipe } from './app.js'
+import { $, criar, desenho, enviar, pedir, avisar, comNomes, confirmar, naLoja, nome, retrato, trocarVista, verEquipe } from './app.js'
 
 // Preço por milhão de palavras-pedaço (tokens) no plano pago da Groq, o mais alto que achamos em dez/2026.
 const CUSTO = { entrada: 0.33, saida: 0.71 }
@@ -19,7 +19,7 @@ let vistos = new Map() // o último valor de cada número na tela, para destacar
 
 // O fundo de cada produto na prateleira.
 const FUNDOS = { cafe: '#f4c99b', arroz: '#a9c4f5', feijao: '#f7d774', leite: '#8fd0e8', oleo: '#a8d8b0', acucar: '#f3a7b8', azeite: '#d3dd7c', refrigerante: '#f7b08a', biscoito: '#f7c531', macarrao: '#8fc7b5', molho: '#fadb9c', farinha: '#c0b2ec', suco: '#e3bfe9', manteiga: '#a9d3f5' }
-const retratos = () => criar('div', { className: 'retratos', ariaHidden: 'true' }, ...['clara', 'davi', 'nina'].map((q) => criar('img', { src: `fotos/${q}.svg`, alt: '' })))
+const retratos = () => criar('div', { className: 'retratos', ariaHidden: 'true' }, ...['clara', 'davi', 'nina'].map(retrato))
 
 const esperando = () => loja.propostas.filter((p) => p.situacao === 'esperando')
 
@@ -34,7 +34,7 @@ export async function buscarLoja() {
     if (loja) return avisar(erro.message)
     $('nome-loja').textContent = 'A loja não abriu'
     for (const parte of ['vitrine', 'painel']) {
-      $(parte).replaceChildren(criar('div', { className: 'cartao calma' }, criar('img', { src: 'fotos/davi.svg', alt: '' }), criar('div', {}, criar('p', { textContent: erro.message }),
+      $(parte).replaceChildren(criar('div', { className: 'cartao calma' }, retrato('davi'), criar('div', {}, criar('p', { textContent: erro.message }),
         criar('div', { className: 'ajustes' }, criar('button', { className: 'forte', textContent: 'Tentar de novo', onclick: buscarLoja })))))
     }
     return
@@ -90,10 +90,10 @@ export function desenharFaixa() {
   const n = esperando().length, agora = naLoja(), fila = naLoja('na_fila')
   let partes
   if (agora) {
-    partes = ['A equipe está trabalhando', agora.fazendo && agora.quem ? `${{ clara: 'Clara', davi: 'Davi', nina: 'Nina' }[agora.quem] ?? 'A equipe'} está ${agora.fazendo}.` : 'Eles estão chegando.', 'Acompanhar', () => verEquipe(agora.id)]
+    partes = ['A equipe está trabalhando', agora.fazendo && agora.quem ? `${nome(agora.quem)} está ${agora.fazendo}.` : 'Eles estão chegando.', 'Acompanhar', () => verEquipe(agora.id)]
   } else if (n) partes = [n === 1 ? 'A equipe tem 1 proposta para você' : `A equipe tem ${n} propostas para você`, 'Veja o motivo e a conta de cada uma. Nada acontece sem o seu sim.', 'Decidir', () => trocarVista('painel')]
   else if (fila) partes = [`A equipe deve voltar às ${new Date(fila.volta).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`, 'A cota grátis da IA acabou por agora. A loja continua aberta, e o seu pedido está na fila.']
-  else partes = ['Compre algo e veja a equipe reagir', 'Davi cuida do estoque, Nina negocia as compras e Clara fala com você.']
+  else partes = ['Compre algo e veja a equipe reagir', comNomes('Davi cuida do estoque, Nina negocia as compras e Clara fala com você.')]
   const [titulo, texto, botao, acao] = partes
   const nova = criar('div', { className: `apresenta${agora ? ' andando' : ''}` }, retratos(), criar('div', {}, criar('b', { textContent: titulo }), criar('p', { textContent: texto })),
     botao && criar('button', { className: 'forte', textContent: botao, onclick: acao }))
@@ -203,7 +203,7 @@ function decisoes() {
   const abertas = esperando()
   return secao('Esperando a sua decisão', abertas.length
     ? criar('div', { className: 'propostas' }, ...abertas.map(cartaoProposta))
-    : criar('div', { className: 'cartao calma' }, criar('img', { src: 'fotos/clara.svg', alt: '' }), criar('div', {}, criar('p', { textContent: 'Nada para decidir agora. Se algo acabar ou for vencer, a Clara chama você.' }),
+    : criar('div', { className: 'cartao calma' }, retrato('clara'), criar('div', {}, criar('p', { textContent: comNomes('Nada para decidir agora. Se algo acabar ou for vencer, a Clara chama você.') }),
       criar('div', { className: 'ajustes' }, criar('button', { textContent: 'Pedir que a equipe olhe o estoque', onclick: (e) => agir(e, '/api/loja/chamar') })))))
 }
 

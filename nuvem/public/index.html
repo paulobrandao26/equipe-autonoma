@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Devs Agentes</title>
-<meta name="theme-color" content="#2c3a47">
+<meta name="theme-color" content="#0282c4">
 <link rel="manifest" href="app.webmanifest">
 <link rel="icon" href="icone-boneco-aba.png" type="image/png" sizes="48x48">
 <link rel="apple-touch-icon" href="icone-boneco-iphone.png">
@@ -31,7 +31,7 @@
 
 <div id="grupo" hidden>
   <header id="barra">
-    <img src="icone-boneco-rosto.png" alt="Devs Agentes" width="40" height="40">
+    <img src="icone-boneco-rosto.png" alt="Devs Agentes" width="46" height="46">
     <nav id="grupos" aria-label="Grupos">
       <button data-grupo="dev">Desenvolvimento</button>
       <button data-grupo="loja">Estoque e compras</button>
@@ -59,7 +59,7 @@
   <div id="aberta">
   <header>
     <div id="topo"><button id="abrir-conversas">Conversas<i id="novidades" hidden></i></button><h1 id="nome-conversa"></h1><button id="abrir-projetos">Projetos</button></div>
-    <nav id="equipe" aria-label="Filtrar por pessoa"></nav>
+    <nav id="equipe" aria-label="Quem está no grupo"></nav>
     <div id="agora"><p id="situacao" role="status"></p><button id="parar" hidden>Parar</button></div>
   </header>
   <main id="conversa" tabindex="-1"><ol id="mensagens" role="log"></ol></main>
@@ -84,6 +84,22 @@
   <footer><button id="pedir-projeto" class="forte">Pedir um app novo</button></footer>
 </dialog>
 <dialog id="produto" class="painel" aria-labelledby="nome-produto"></dialog>
+<dialog id="ficha" class="painel" aria-labelledby="titulo-ficha">
+  <header><h2 id="titulo-ficha"></h2><button id="fechar-ficha">Fechar</button></header>
+  <form id="forma-ficha">
+    <div id="corpo-ficha">
+      <div class="retratado"><img id="previa" alt="" width="96" height="96"><div><p id="papel-ficha"></p><button type="button" id="so-dele"></button></div></div>
+      <label for="nome-ficha">Nome</label>
+      <input id="nome-ficha" name="nome" maxlength="20" autocomplete="off" spellcheck="false">
+      <fieldset id="trato"><legend>Como a equipe fala</legend>
+        <label><input type="radio" name="trato" value="a"><span id="trato-a"></span></label>
+        <label><input type="radio" name="trato" value="o"><span id="trato-o"></span></label>
+      </fieldset>
+      <fieldset><legend>Bonequinho</legend><div id="galeria"></div></fieldset>
+    </div>
+    <footer><p id="erro-ficha" role="alert"></p><button class="forte">Salvar</button><button type="button" id="original">Voltar ao original</button></footer>
+  </form>
+</dialog>
 <dialog id="confirmar" class="painel pequeno" aria-labelledby="titulo-confirmar">
   <h2 id="titulo-confirmar"></h2>
   <p id="texto-confirmar"></p>

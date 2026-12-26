@@ -5,6 +5,8 @@ import re
 
 import httpx
 
+import pessoas
+
 PARAR = re.compile(r"^\s*(pare|parar|para tudo|stop)\s*[.!]*\s*$", re.I)
 
 
@@ -42,7 +44,11 @@ class Grupo:
         """As últimas falas entre a Marta e o dono, para ela entender um "sim"."""
         falas = self._enviar("GET", "/api/mensagens", params={"depois": max(0, self.ultima_ordem - 300)}).json()["mensagens"]
         nossas = [m for m in falas if m["id"] < self.ultima_ordem and (m["quem"] == "dono" or m["para"] == "dono")]
-        return "\n".join(f"{m['quem'].capitalize()}: {m['texto'][:300]}" for m in nossas[-6:]) or "Nada ainda."
+        return "\n".join(f"{'Dono' if m['quem'] == 'dono' else pessoas.nome(m['quem'])}: {m['texto'][:300]}" for m in nossas[-6:]) or "Nada ainda."
+
+    def aprender_nomes(self) -> None:
+        """O dono pode ter trocado o nome de alguém desde o último trabalho."""
+        pessoas.usar(self._enviar("GET", "/api/pessoas").json()["perfis"])
 
     def tem_ordem(self) -> bool:
         return bool(self._enviar("GET", "/api/ordens").json())

@@ -1,0 +1,68 @@
+// Quem é quem nos dois grupos. O servidor e a tela usam este mesmo arquivo.
+// O papel de cada um não muda. O nome, o rosto e o jeito de falar (o ou a) o dono escolhe.
+export const PESSOAS = {
+  marta: { nome: 'Marta', trato: 'a', papel: 'tech lead', grupo: 'dev' },
+  bento: { nome: 'Bento', trato: 'o', papel: 'back-end', grupo: 'dev' },
+  lia: { nome: 'Lia', trato: 'a', papel: 'front-end', grupo: 'dev' },
+  teo: { nome: 'Téo', trato: 'o', papel: 'QA', grupo: 'dev' },
+  iris: { nome: 'Íris', trato: 'a', papel: 'segurança', grupo: 'dev' },
+  raul: { nome: 'Raul', trato: 'o', papel: 'DevOps', grupo: 'dev' },
+  clara: { nome: 'Clara', trato: 'a', papel: 'gerente', grupo: 'loja' },
+  davi: { nome: 'Davi', trato: 'o', papel: 'estoque', grupo: 'loja' },
+  nina: { nome: 'Nina', trato: 'a', papel: 'compras', grupo: 'loja' },
+}
+export const ROSTO_DO_DONO = '01'
+
+// A galeria: cada desenho tem uma versão com coroa, só para o dono. Os rostos de fábrica dos agentes também podem ser escolhidos.
+const GALERIA = {
+  '01': ['o', 'barba cheia e paletó', '#3f7f8c'], '02': ['o', 'cabelo crespo e camiseta clara', '#e8b23a'], '03': ['o', 'bigode, cavanhaque e camisa verde', '#a9c4f5'], '04': ['o', 'cabelo raspado, óculos e moletom', '#f0a27c'],
+  '05': ['o', 'topete loiro e camisa listrada', '#8fc7b5'], '06': ['o', 'cabelo preto, óculos e jaleco', '#c9b6e8'], '07': ['o', 'careca, barba e macacão', '#b9d468'], '08': ['o', 'bigode grisalho e camisa', '#5fc3cf'],
+  '09': ['o', 'cabelo e barba ruivos', '#f3a7b8'], 10: ['o', 'cabelo branco, óculos e paletó', '#d9dce3'], 11: ['a', 'tranças e brincos', '#5fc3cf'], 12: ['a', 'cabelo loiro comprido', '#f3a7b8'],
+  13: ['a', 'cabelo cacheado e brincos', '#e8b23a'], 14: ['a', 'cabelo preto com franja e jaleco', '#8fc7b5'], 15: ['a', 'cabelo black power, óculos e paletó', '#a9c4f5'], 16: ['a', 'rabo de cavalo ruivo e macacão', '#b9d468'],
+  17: ['a', 'lenço verde', '#c9b6e8'], 18: ['a', 'cabelo branco e óculos', '#f0a27c'], 19: ['a', 'coque e blusa listrada', '#3f7f8c'], 20: ['a', 'cabelo castanho comprido e óculos', '#d9dce3'],
+}
+const DE_FABRICA = {
+  marta: ['cabelo grisalho e óculos', '#f7c531'], bento: ['gorro e barba', '#8fc7b5'], lia: ['cabelo black power e blusa azul', '#f3a7b8'], teo: ['cabelo ruivo e fone', '#a9c4f5'], iris: ['lenço claro', '#5b4b9a'], raul: ['capacete e bigode', '#f08a4b'],
+  clara: ['cabelo castanho e blusa vinho', '#5fc3cf'], davi: ['cabelo crespo e avental', '#b9d468'], nina: ['coque e fone', '#f2938c'],
+}
+export function rostos(quem) {
+  const galeria = Object.keys(GALERIA).sort().map((id) => ({ id, trato: GALERIA[id][0], como: GALERIA[id][1] }))
+  if (quem === 'dono') return galeria
+  const todos = Object.keys(DE_FABRICA).map((id) => ({ id, trato: PESSOAS[id].trato, como: DE_FABRICA[id][0] }))
+  return [...todos.filter((r) => r.id === quem), ...galeria, ...todos.filter((r) => r.id !== quem)]
+}
+export const desenhoDe = (quem, rosto) => (quem === 'dono' ? `fotos/galeria/rei-${rosto}.svg` : /^\d/.test(rosto) ? `fotos/galeria/${rosto}.svg` : `fotos/${rosto}.svg`)
+
+export const corDe = (rosto) => GALERIA[rosto]?.[2] ?? DE_FABRICA[rosto]?.[1]
+
+// O jeito de cada um agora: o de fábrica, com o que o dono mudou por cima.
+export const pessoa = (perfis, quem) => (quem === 'dono' ? { rosto: ROSTO_DO_DONO, ...perfis.dono } : { ...PESSOAS[quem], rosto: quem, ...perfis[quem] })
+
+const TROCA = { o: 'a', do: 'da', no: 'na', pelo: 'pela', ao: 'à' }
+const PAR = { ...TROCA, ...Object.fromEntries(Object.entries(TROCA).map(([o, a]) => [a, o])) }
+const porNome = Object.fromEntries(Object.entries(PESSOAS).map(([id, p]) => [p.nome, id]))
+const CITADO = new RegExp(`(?<![\\p{L}])(?:([oa]|[dn][oa]|pel[oa]|ao|à)(\\s+))?(${Object.keys(porNome).join('|')})(?![\\p{L}])`, 'giu')
+
+// Os textos prontos usam os nomes de fábrica. Aqui eles viram os que o dono escolheu, com o artigo certo: "a Marta" vira "o Caio".
+export function nomear(perfis, texto) {
+  return texto.replace(CITADO, (tudo, artigo, espaco, nome) => {
+    const id = porNome[nome]
+    if (!id || !perfis[id]) return tudo
+    const p = pessoa(perfis, id)
+    if (!artigo) return p.nome
+    const outro = p.trato === PESSOAS[id].trato ? artigo : PAR[artigo.toLowerCase()]
+    return `${/^\p{Lu}/u.test(artigo) ? outro[0].toUpperCase() + outro.slice(1) : outro}${espaco}${p.nome}`
+  })
+}
+
+// O nome entra nas instruções da IA: só letras, espaço, hífen e apóstrofo, e nunca igual ao de outra pessoa do grupo.
+const simples = (nome) => nome.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+export function conferirNome(perfis, dono, quem, nome) {
+  if (!/^\p{L}(?:[ '’-]?\p{L})*$/u.test(nome)) return 'Use só letras no nome. Pode ter espaço, hífen e apóstrofo.'
+  if (nome.length < 2 || nome.length > 20) return 'O nome precisa ter de 2 a 20 letras.'
+  if (['dono', 'dona', 'loja', 'equipe', 'grupo', 'sistema'].includes(simples(nome))) return 'Este nome confunde a conversa. Escolha outro.'
+  const outros = Object.keys(PESSOAS).filter((id) => id !== quem && (quem === 'dono' || PESSOAS[id].grupo === PESSOAS[quem].grupo)).map((id) => pessoa(perfis, id).nome)
+  if (quem !== 'dono') outros.push(dono)
+  if (outros.some((o) => simples(o) === simples(nome))) return `Já existe ${nome} no grupo. Escolha outro nome.`
+  return ''
+}

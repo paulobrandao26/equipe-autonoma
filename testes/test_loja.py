@@ -147,6 +147,9 @@ def test_sem_cota_a_ordem_volta_para_a_fila(monkeypatch):
         def __init__(self, _):
             super().__init__(None)
 
+        def aprender_nomes(self):
+            pass
+
         def ordens_com_autor(self):
             return [("dono", loja.OLHAR_DE_NOVO)]
 

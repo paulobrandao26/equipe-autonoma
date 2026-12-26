@@ -8,6 +8,8 @@ import time
 
 import httpx
 
+from pessoas import apresentar
+
 TENTATIVAS = 8
 ESPERA_MAXIMA = 300  # segundos; acima disso é cota do dia, e outro modelo assume
 PACIENCIA = 20 * 60  # quanto uma pergunta espera a vez, quando vários projetos dividem a cota por minuto
@@ -85,6 +87,7 @@ class Ia:
 
     def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 4500, esforco: str | None = None, leve: bool = False) -> dict:
         """Trabalho leve começa pelo modelo menor, que tem uma cota separada, e poupa o maior para as decisões."""
+        sistema = apresentar(agente, sistema, json.dumps(formato))
         # O plano grátis conta a pergunta e a resposta no mesmo limite por minuto.
         entrada = int(len(sistema + mensagem + json.dumps(formato)) / 3.2)
         teto = min(teto, self.limite_minuto - entrada - 200)

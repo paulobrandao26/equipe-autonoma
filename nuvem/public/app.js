@@ -1,16 +1,6 @@
 import { buscarLoja, cartaoProposta, desenharFaixa, ligarLoja, temLoja } from './loja.js'
+import { conferirNome, corDe, desenhoDe, nomear, pessoa, PESSOAS, rostos } from './pessoas.js'
 
-const EQUIPE = {
-  marta: ['Marta', 'tech lead'],
-  bento: ['Bento', 'back-end'],
-  lia: ['Lia', 'front-end'],
-  teo: ['Téo', 'QA'],
-  iris: ['Íris', 'segurança'],
-  raul: ['Raul', 'DevOps'],
-  clara: ['Clara', 'gerente'],
-  davi: ['Davi', 'estoque'],
-  nina: ['Nina', 'compras'],
-}
 const GRUPOS = {
   dev: {
     equipe: ['marta', 'bento', 'lia', 'teo', 'iris', 'raul'], nova: 'Novo projeto', convite: 'Diga o que você quer que a equipe construa. A Marta divide o trabalho.',
@@ -52,8 +42,13 @@ export function desenho(caminho) {
   return svg
 }
 
-const retrato = (quem) => criar('img', { src: `fotos/${quem}.svg`, alt: '', width: 46, height: 46 })
-const nome = (quem) => (quem === 'dono' ? dono : quem === 'loja' ? 'Loja' : EQUIPE[quem]?.[0] ?? quem)
+// Quem é quem: o nome e o bonequinho que o dono escolheu para cada um.
+let perfis = {}
+export const retrato = (quem) => criar('img', { src: desenhoDe(quem, pessoa(perfis, quem).rosto), alt: '', width: 46, height: 46 })
+export const nome = (quem) => (quem === 'dono' ? dono : quem === 'loja' ? 'Loja' : PESSOAS[quem] ? pessoa(perfis, quem).nome : quem)
+export const comNomes = (texto) => nomear(perfis, texto)
+// O rosto nas mensagens é um botão: tocar nele abre a ficha da pessoa.
+const rostoTocavel = (quem) => criar('button', { className: 'rosto', ariaLabel: `Mudar o nome ou o bonequinho de ${nome(quem)}`, onclick: () => abrirFicha(quem) }, retrato(quem))
 
 export async function pedir(caminho, opcoes) {
   const r = await fetch(caminho, opcoes).catch(() => { throw new Error('Sem internet agora. Confira a conexão e tente de novo.') })
@@ -273,13 +268,12 @@ function linha(m, anterior) {
   const hora = new Date(m.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
   const relogio = criar('time', { className: 'hora', textContent: hora, dateTime: new Date(m.quando).toISOString() })
   if (m.quem === 'loja') return criar('li', { className: 'evento', id: `m${m.id}` }, m.texto, relogio)
-  if (m.quem === 'dono') return criar('li', { className: 'dono', id: `m${m.id}` }, criar('div', { className: 'balao' }, criar('p', { className: 'quem' }, criar('b', { textContent: dono }), ', dono'), m.texto, relogio), retrato('dono'))
-  const [quem, papel] = EQUIPE[m.quem]
+  if (m.quem === 'dono') return criar('li', { className: 'dono', id: `m${m.id}` }, criar('div', { className: 'balao' }, criar('p', { className: 'quem' }, criar('b', { textContent: dono }), ', dono'), m.texto, relogio), rostoTocavel('dono'))
   const seguida = anterior?.quem === m.quem && anterior.para === m.para ? ' seguida' : ''
-  const cabeca = criar('p', { className: 'quem' }, criar('b', { textContent: quem }), `, ${papel}`)
-  const item = criar('li', { className: `fala ${m.tipo}${seguida}`, id: `m${m.id}` }, retrato(m.quem),
+  const cabeca = criar('p', { className: 'quem' }, criar('b', { textContent: nome(m.quem) }), `, ${PESSOAS[m.quem].papel}`)
+  const item = criar('li', { className: `fala ${m.tipo}${seguida}`, id: `m${m.id}` }, rostoTocavel(m.quem),
     criar('div', { className: 'balao' }, cabeca, seguida ? null : citacao(m), selo(m), criar('p', { textContent: m.texto }), ...anexos(m).filter(Boolean), relogio))
-  item.dataset.de = m.quem
+  item.style.setProperty('--dele', corDe(pessoa(perfis, m.quem).rosto))
   return item
 }
 
@@ -296,11 +290,11 @@ function desenharTudo() {
   })
   for (const p of enviando) {
     lista.append(criar('li', { className: 'dono enviando' },
-      criar('div', { className: 'balao' }, p.texto, criar('span', { className: 'hora', textContent: 'Enviando' })), retrato('dono')))
+      criar('div', { className: 'balao' }, p.texto, criar('span', { className: 'hora', textContent: 'Enviando' })), rostoTocavel('dono')))
   }
   desenharTrabalho()
   if (!mensagens.size && !enviando.size) {
-    lista.append(criar('li', { className: 'vazia' }, criar('div', { className: 'retratos', ariaHidden: 'true' }, ...GRUPOS[grupo].equipe.map(retrato)), GRUPOS[grupo].convite,
+    lista.append(criar('li', { className: 'vazia' }, criar('div', { className: 'retratos', ariaHidden: 'true' }, ...GRUPOS[grupo].equipe.map(retrato)), comNomes(GRUPOS[grupo].convite),
       ...GRUPOS[grupo].exemplos.map((e) => criar('button', { textContent: e, onclick: () => { $('texto').value = e; $('texto').focus() } }))))
   } else if (!visiveis.length && !enviando.size) {
     lista.append(criar('li', { className: 'vazia', textContent: `${nome(filtro)} ainda não falou no grupo.` }))
@@ -311,7 +305,7 @@ function desenharTudo() {
 let etapas = []
 function desenharTrabalho() {
   document.querySelector('.trabalho')?.remove()
-  if (!situacao.quem || filtro || !EQUIPE[situacao.quem]) return
+  if (!situacao.quem || filtro || !PESSOAS[situacao.quem]) return
   $('mensagens').append(criar('li', { className: 'fala trabalho' }, retrato(situacao.quem), criar('div', { className: 'balao' },
     ...etapas.slice(-4, -1).map((e) => criar('p', { className: 'feita' }, desenho(CERTO), e)),
     criar('p', { className: 'fazendo' }, `${nome(situacao.quem)} está ${situacao.fazendo}`, criar('i'), criar('i'), criar('i')))))
@@ -331,10 +325,10 @@ function receber(m) {
 document.querySelector('#entrada .retratos').append(...GRUPOS.dev.equipe.map(retrato))
 
 function montarEquipe() {
-  $('equipe').replaceChildren(...GRUPOS[grupo].equipe.map((quem) => {
-    const botao = criar('button', { onclick: () => filtrar(quem) }, retrato(quem), criar('span', { textContent: EQUIPE[quem][0] }))
+  $('equipe').replaceChildren(...['dono', ...GRUPOS[grupo].equipe].map((quem) => {
+    const botao = criar('button', { onclick: () => (filtro === quem ? filtrar(quem) : abrirFicha(quem)) }, retrato(quem), criar('span', { textContent: quem === 'dono' ? 'Você' : nome(quem).split(' ')[0] }))
     botao.dataset.quem = quem
-    botao.setAttribute('aria-pressed', 'false')
+    botao.setAttribute('aria-pressed', String(quem === filtro))
     return botao
   }))
 }
@@ -358,12 +352,90 @@ function mostrarSituacao(nova = situacao) {
     if (b.dataset.quem === situacao.quem) b.setAttribute('aria-current', 'true')
     else b.removeAttribute('aria-current')
   }
-  if (filtro) $('situacao').textContent = `Só as conversas de ${nome(filtro)}, ${EQUIPE[filtro][1]}. Toque de novo para ver todas.`
+  if (filtro) $('situacao').textContent = `Só as conversas de ${nome(filtro)}, ${PESSOAS[filtro].papel}. Toque no rosto para ver todas.`
   else if (situacao.quem) $('situacao').textContent = `${nome(situacao.quem)} está ${situacao.fazendo}`
   else $('situacao').textContent = grupo === 'dev' ? 'Equipe esperando a sua ordem' : 'Equipe em espera'
   $('parar').hidden = !situacao.quem
   $('agora').classList.toggle('espera', !situacao.quem && !filtro)
 }
+
+// ---------- ficha de cada um: nome e bonequinho ----------
+function conhecer(gente) {
+  ({ perfis, dono } = gente)
+  vestir()
+  montarEquipe()
+  desenharConversas()
+  desenharTudo()
+  mostrarSituacao()
+  if (temLoja()) buscarLoja()
+}
+
+let ficha = null
+function abrirFicha(quem) {
+  const eu = quem === 'dono', agora = { ...pessoa(perfis, quem), nome: nome(quem) }
+  ficha = { quem, mexeuNoTrato: false }
+  $('titulo-ficha').textContent = eu ? 'A sua ficha' : `Ficha de ${agora.nome}`
+  $('papel-ficha').textContent = eu ? 'Dono. A coroa é só sua.' : `${agora.papel[0].toUpperCase()}${agora.papel.slice(1)}. A função continua a mesma.`
+  $('so-dele').hidden = eu || !GRUPOS[grupo].equipe.includes(quem)
+  $('so-dele').textContent = `Ver só as conversas de ${agora.nome}`
+  $('trato').hidden = eu
+  $('nome-ficha').value = agora.nome
+  $('erro-ficha').textContent = ''
+  $('original').hidden = !perfis[quem]
+  $('galeria').replaceChildren(...rostos(quem).map((r) => {
+    const opcao = criar('input', { type: 'radio', name: 'rosto', value: r.id, checked: r.id === agora.rosto, ariaLabel: r.como })
+    opcao.dataset.trato = r.trato
+    return criar('label', {}, opcao, criar('img', { src: desenhoDe(quem, r.id), alt: '', width: 64, height: 64 }))
+  }))
+  if (!eu) $('ficha').querySelector(`[name=trato][value=${agora.trato}]`).checked = true
+  preverFicha()
+  $('ficha').showModal()
+  $('corpo-ficha').scrollTop = 0
+}
+
+// O que vai ficar, antes de salvar: o rosto grande e o nome com o artigo.
+function preverFicha() {
+  const novo = $('nome-ficha').value.trim() || nome(ficha.quem)
+  $('previa').src = desenhoDe(ficha.quem, $('ficha').querySelector('[name=rosto]:checked').value)
+  $('trato-a').textContent = `a ${novo}`
+  $('trato-o').textContent = `o ${novo}`
+}
+$('ficha').addEventListener('input', ({ target }) => {
+  if (target.name === 'trato') ficha.mexeuNoTrato = true
+  // O desenho sugere o jeito de falar. Quem já escolheu o jeito não é contrariado.
+  if (target.name === 'rosto' && ficha.quem !== 'dono' && !ficha.mexeuNoTrato) $('ficha').querySelector(`[name=trato][value=${target.dataset.trato}]`).checked = true
+  $('erro-ficha').textContent = ''
+  preverFicha()
+})
+async function guardarFicha(opcoes, aviso) {
+  const { quem } = ficha
+  for (const b of $('ficha').querySelectorAll('footer button')) b.disabled = true
+  try {
+    conhecer(await pedir(`/api/pessoas/${quem}`, opcoes))
+    $('ficha').close()
+    avisar(aviso(quem))
+  } catch (erro) {
+    $('erro-ficha').textContent = erro.message
+  }
+  for (const b of $('ficha').querySelectorAll('footer button')) b.disabled = false
+}
+$('forma-ficha').addEventListener('submit', (e) => {
+  e.preventDefault()
+  const dados = Object.fromEntries(new FormData(e.target))
+  dados.nome = dados.nome.trim().replace(/\s+/g, ' ')
+  const erro = dados.nome === nome(ficha.quem) ? '' : conferirNome(perfis, dono, ficha.quem, dados.nome)
+  if (erro) {
+    $('erro-ficha').textContent = erro
+    return $('nome-ficha').focus()
+  }
+  guardarFicha({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados) }, (q) => (q === 'dono' ? 'Pronto. A sua ficha mudou.' : `Pronto. Agora é ${nome(q)}.`))
+})
+$('original').addEventListener('click', () => guardarFicha({ method: 'DELETE' }, (q) => `${nome(q)} voltou ao original.`))
+$('so-dele').addEventListener('click', () => {
+  $('ficha').close()
+  if (filtro !== ficha.quem) filtrar(ficha.quem)
+})
+$('fechar-ficha').addEventListener('click', () => $('ficha').close())
 
 // ---------- rolagem ----------
 let colado = true
@@ -567,7 +639,7 @@ function vestir() {
   for (const v of ['vitrine', 'painel', 'equipe']) $('grupo').classList.toggle(`v-${v}`, v === vista)
   for (const b of $('grupos').children) b.dataset.grupo === grupo ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')
   for (const b of $('abas').children) b.dataset.vista === vista ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')
-  $('texto').placeholder = `Fale com a ${EQUIPE[GRUPOS[grupo].equipe[0]][0]}`
+  $('texto').placeholder = comNomes(grupo === 'dev' ? 'Fale com a Marta' : 'Fale com a Clara')
   document.title = grupo === 'dev' ? 'Devs Agentes' : 'Estoque e compras, Devs Agentes'
 }
 
@@ -658,7 +730,7 @@ $('abrir-projetos').addEventListener('click', async () => {
   try {
     const projetos = await pedir('/api/projetos')
     lista.replaceChildren(...projetos.map(cartao))
-    if (!projetos.length) lista.append(criar('li', { textContent: 'Nenhum app pronto ainda. Peça o primeiro para a Marta.' }))
+    if (!projetos.length) lista.append(criar('li', { textContent: comNomes('Nenhum app pronto ainda. Peça o primeiro para a Marta.') }))
   } catch (erro) {
     lista.replaceChildren(criar('li', { textContent: erro.message }))
   }
@@ -686,7 +758,7 @@ async function atualizar() {
 // Uma atualização do grupo derruba a ligação. Ao voltar, a página se recarrega se o programa mudou.
 let versao
 async function conferirVersao() {
-  const etag = (await Promise.all(['app.js', 'loja.js', 'estilo.css'].map((a) => fetch(a, { method: 'HEAD', cache: 'no-cache' })))).map((r) => r.headers.get('ETag')).join()
+  const etag = (await Promise.all(['app.js', 'loja.js', 'pessoas.js', 'estilo.css'].map((a) => fetch(a, { method: 'HEAD', cache: 'no-cache' })))).map((r) => r.headers.get('ETag')).join()
   if (versao && etag && etag !== versao && !gravador && !$('texto').value && !enviando.size) location.reload()
   versao ??= etag
 }
@@ -699,6 +771,7 @@ function ligar() {
     if (data === 'oi') return
     const novidade = JSON.parse(data)
     if (novidade.mensagem) receber(novidade.mensagem)
+    if (novidade.pessoas) conhecer(novidade.pessoas)
     if (novidade.situacao?.conversa === atual) mostrarSituacao(novidade.situacao)
     if (novidade.loja && (grupo === 'loja' || temLoja())) buscarLoja().then(() => grupo === 'loja' && desenharTudo())
     if (novidade.conversa) {
@@ -727,8 +800,9 @@ async function abrir() {
   try {
     acesso = await pedir('/api/acesso')
     if (!acesso.entrou) return mostrarEntrada()
-    dono = acesso.nome.split(' ')[0]
-    conversas = new Map((await pedir('/api/conversas')).map((c) => [c.id, c]))
+    const [gente, lista] = await Promise.all([pedir('/api/pessoas'), pedir('/api/conversas')])
+    ;({ perfis, dono } = gente)
+    conversas = new Map(lista.map((c) => [c.id, c]))
     vestir()
     montarEquipe()
     atual = daVez()

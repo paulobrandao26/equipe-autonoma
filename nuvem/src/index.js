@@ -1,10 +1,11 @@
 // O grupo na nuvem: guarda as mensagens, mostra tudo ao vivo e acorda a equipe quando o dono fala.
 import { DurableObject } from 'cloudflare:workers'
+import { conferirNome, nomear, pessoa, PESSOAS, rostos } from '../public/pessoas.js'
 import { rotasDaLoja, umDia } from './loja/loja.js'
 
 export { Loja } from './loja/loja.js'
 
-const AGENTES = ['marta', 'bento', 'lia', 'teo', 'iris', 'raul', 'clara', 'davi', 'nina']
+const AGENTES = Object.keys(PESSOAS)
 // Dois grupos usam o mesmo aplicativo. Cada um tem quem fala com o dono, o seu programa e o nome das conversas novas.
 const GRUPOS = {
   dev: { lider: 'marta', programa: 'equipe.yml', nova: 'Novo projeto' },
@@ -156,6 +157,14 @@ export default {
       if (extra.length > 20_000) return json({ erro: 'Grande demais.' }, 413)
       return json(await grupo.anotar({ conversa, quem: m.quem, texto, tipo: m.tipo, para: m.para ?? null, extra }), 201)
     }
+    if (rota === 'GET /api/pessoas') return json(await grupo.pessoas())
+    const [, alguem] = url.pathname.match(/^\/api\/pessoas\/([a-z]+)$/) ?? []
+    if (alguem && ['PUT', 'DELETE'].includes(request.method)) {
+      if (quem !== 'dono') return json({ erro: 'Só o dono.' }, 403)
+      if (alguem !== 'dono' && !AGENTES.includes(alguem)) return json({ erro: 'Não encontrado.' }, 404)
+      const erro = await grupo.mudarPessoa(alguem, request.method === 'PUT' ? ((await request.json().catch(() => null)) ?? {}) : null)
+      return erro ? json({ erro }, 400) : json(await grupo.pessoas())
+    }
     if (rota === 'GET /api/projetos') return json(JSON.parse(await grupo.ler('projetos', '[]')))
     if (rota === 'POST /api/audio') {
       // O áudio chega em base64, só passa por aqui e não fica guardado.
@@ -164,7 +173,7 @@ export default {
       if (!/^[A-Za-z0-9+/]{100}/.test(audio) || audio.length > 3_000_000) return json({ erro: 'Áudio inválido.' }, 400)
       try {
         const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
-          audio, language: 'pt', task: 'transcribe', vad_filter: true, condition_on_previous_text: false, initial_prompt: VOCABULARIO,
+          audio, language: 'pt', task: 'transcribe', vad_filter: true, condition_on_previous_text: false, initial_prompt: nomear((await grupo.pessoas()).perfis, VOCABULARIO),
         })
         return json({ texto: String(r.text ?? '').trim() })
       } catch (erro) {
@@ -337,6 +346,33 @@ export class Grupo extends DurableObject {
 
   gravar(chave, valor) {
     this.sql('INSERT INTO guardado VALUES (?, ?) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor', chave, String(valor))
+  }
+
+  // ---------- pessoas ----------
+  // O nome e o rosto que o dono escolheu para cada um. Tudo o mais usa o identificador, que não muda.
+  pessoas() {
+    const perfis = JSON.parse(this.ler('perfis', '{}'))
+    return { perfis, dono: perfis.dono?.nome ?? this.conta()?.nome.split(' ')[0] ?? 'Dono' }
+  }
+
+  // Sem dados, volta ao original. Devolve o erro, se houver.
+  mudarPessoa(quem, dados) {
+    const { perfis, dono } = this.pessoas()
+    if (dados) {
+      const nome = texto(dados.nome, 40).replace(/\s+/g, ' ').normalize('NFC')
+      const agora = quem === 'dono' ? dono : pessoa(perfis, quem).nome
+      const erro = nome === agora ? '' : conferirNome(perfis, dono, quem, nome)
+      if (erro) return erro
+      if (!rostos(quem).some((r) => r.id === dados.rosto)) return 'Escolha um bonequinho da lista.'
+      perfis[quem] = { nome, rosto: dados.rosto, ...(quem !== 'dono' && { trato: dados.trato === 'o' ? 'o' : 'a' }) }
+    } else {
+      delete perfis[quem]
+      const volta = quem === 'dono' ? this.conta().nome.split(' ')[0] : PESSOAS[quem].nome
+      // O nome original pode ter sido dado a outra pessoa nesse meio tempo.
+      if (/^Já existe/.test(conferirNome(perfis, dono, quem, volta))) return `O nome ${volta} está com outra pessoa do grupo. Troque o dela primeiro.`
+    }
+    this.gravar('perfis', JSON.stringify(perfis))
+    this.avisar({ pessoas: this.pessoas() })
   }
 
   // ---------- conversa ----------
