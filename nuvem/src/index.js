@@ -6,13 +6,14 @@ const TIPOS = ['fala', 'plano', 'codigo', 'aprovado', 'devolvido', 'entrega', 'a
 const DIAS_LOGADO = 30
 const SEM_SINAL = 12 * 60_000 // a equipe avisa a cada passo; mais que isso sem aviso, ela caiu
 const ACORDANDO = 3 * 60_000
-const ERROS_DE_CODIGO = 8 // por 15 minutos
+const ERROS_POR_IP = 8 // por 15 minutos
+const ERROS_NO_TOTAL = 60
 const FOTOS_GUARDADAS = 40
 
 // Dizer os nomes antes ajuda o Whisper a escrevê-los certo.
 const VOCABULARIO = 'Mensagem do dono para a equipe de aplicativos: Marta, Bento, Lia, Téo, Íris e Raul. Publicar, não publicar, aplicativo, app, tela, botão, lista, login, API.'
 
-const json = (dados, status = 200, headers = {}) => Response.json(dados, { status, headers })
+const json = (dados, status = 200, headers = {}) => Response.json(dados, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers } })
 const bytes = (texto) => new TextEncoder().encode(texto)
 
 async function assinar(texto, segredo) {
@@ -27,12 +28,82 @@ async function iguais(a, b) {
   return crypto.subtle.timingSafeEqual(x, y)
 }
 
-async function quemPede(request, env) {
+async function resumo(texto) {
+  const dados = await crypto.subtle.digest('SHA-256', bytes(texto))
+  return [...new Uint8Array(dados)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+const lerCookie = (request) => request.headers.get('Cookie')?.match(/(?:^|; )sessao=([0-9a-f.]+)/)?.[1] ?? ''
+
+async function quemPede(request, env, grupo) {
   const token = request.headers.get('Authorization')?.replace(/^Bearer /, '')
   if (token) return env.TOKEN_MOTOR && (await iguais(token, env.TOKEN_MOTOR)) ? 'motor' : null
-  const [, ate, assinatura] = request.headers.get('Cookie')?.match(/(?:^|; )sessao=(\d+)\.([0-9a-f]{64})/) ?? []
-  if (!ate || Number(ate) < Date.now() || !env.CODIGO_DONO) return null
-  return (await iguais(assinatura, await assinar(ate, env.CODIGO_DONO))) ? 'dono' : null
+  const sessao = lerCookie(request)
+  return /^[0-9a-f]{64}$/.test(sessao) && (await grupo.sessaoVale(await resumo(sessao))) ? 'dono' : null
+}
+
+// Quem já tinha entrado com o código, antes de existir o login, faz o cadastro sem digitar o código de novo.
+async function entrouPeloCodigo(request, env) {
+  const [, ate, assinatura] = lerCookie(request).match(/^(\d+)\.([0-9a-f]{64})$/) ?? []
+  return Boolean(ate && Number(ate) > Date.now() && env.CODIGO_DONO && (await iguais(assinatura, await assinar(ate, env.CODIGO_DONO))))
+}
+
+// ---------- acesso do dono ----------
+// O navegador transforma a senha em uma chave com PBKDF2 (600 mil voltas) e só a chave chega aqui.
+// O banco guarda a chave assinada com o CODIGO_DONO, que fica no cofre: quem copiar o banco não consegue testar senhas.
+const texto = (valor, maximo) => (typeof valor === 'string' ? valor.trim().slice(0, maximo + 1) : '')
+const HEX = (tamanho) => new RegExp(`^[0-9a-f]{${tamanho}}$`)
+
+async function acesso(rota, request, env, grupo, url) {
+  if (rota === 'GET /api/acesso') {
+    const conta = await grupo.conta()
+    const entrou = (await quemPede(request, env, grupo)) === 'dono'
+    return json({ temConta: Boolean(conta), sal: conta?.sal ?? '', entrou, nome: entrou ? conta.nome : '', semCodigo: !conta && (await entrouPeloCodigo(request, env)) })
+  }
+  const seguro = url.protocol === 'https:' ? ' Secure;' : ''
+  const cookie = (valor, segundos) => ({ 'Set-Cookie': `sessao=${valor}; Path=/; Max-Age=${segundos}; HttpOnly;${seguro} SameSite=Strict` })
+  if (rota === 'POST /api/sair') {
+    await grupo.sair(await resumo(lerCookie(request)))
+    return json({ ok: true }, 200, cookie('', 0))
+  }
+
+  const ip = request.headers.get('CF-Connecting-IP') ?? 'local'
+  const dados = (await request.json().catch(() => null)) ?? {}
+  if (!(await grupo.podeTentar(ip))) return json({ erro: 'Muitas tentativas. Espere 15 minutos.' }, 429)
+  const negar = async (erro) => {
+    await grupo.errou(ip)
+    return json({ erro }, 401)
+  }
+  const codigoCerto = async () => Boolean(env.CODIGO_DONO) && (await iguais(texto(dados.codigo, 200), env.CODIGO_DONO))
+  const chave = texto(dados.chave, 64)
+  if (!HEX(64).test(chave) || !env.CODIGO_DONO) return json({ erro: 'Digite a senha.' }, 400)
+  const segredo = await assinar(chave, env.CODIGO_DONO)
+  const conta = await grupo.conta()
+
+  if (rota === 'POST /api/entrar') {
+    const login = texto(dados.login, 200).toLowerCase()
+    // As duas conferências rodam sempre: a resposta não revela se o erro foi no usuário ou na senha.
+    const senhaCerta = await iguais(segredo, conta?.segredo ?? '')
+    if (!conta || !senhaCerta || ![conta.usuario, conta.email].includes(login)) return negar('Usuário ou senha errados.')
+  } else {
+    const sal = texto(dados.sal, 32)
+    if (!HEX(32).test(sal)) return json({ erro: 'Pedido inválido.' }, 400)
+    if (rota === 'POST /api/cadastrar') {
+      if (conta) return json({ erro: 'O cadastro já foi feito. Entre com seu usuário e senha.' }, 409)
+      if (!(await entrouPeloCodigo(request, env)) && !(await codigoCerto())) return negar('Código do dono errado.')
+      const nova = { nome: texto(dados.nome, 60), usuario: texto(dados.usuario, 30).toLowerCase(), email: texto(dados.email, 120).toLowerCase(), sal, segredo }
+      if (!nova.nome || nova.nome.length > 60) return json({ erro: 'Escreva seu nome.' }, 400)
+      if (!/^[a-z0-9._-]{3,30}$/.test(nova.usuario)) return json({ erro: 'O usuário tem de 3 a 30 letras sem acento, números, ponto ou traço.' }, 400)
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nova.email) || nova.email.length > 120) return json({ erro: 'Confira o e-mail.' }, 400)
+      if (!(await grupo.cadastrar(nova))) return json({ erro: 'O cadastro já foi feito. Entre com seu usuário e senha.' }, 409)
+    } else if (rota === 'POST /api/recuperar') {
+      if (!conta || !(await codigoCerto())) return negar('Código do dono errado.')
+      await grupo.trocarSenha(sal, segredo) // também encerra todas as sessões abertas
+    } else return json({ erro: 'Não encontrado.' }, 404)
+  }
+  const sessao = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  await grupo.abrirSessao(await resumo(sessao), Date.now() + DIAS_LOGADO * 86_400_000)
+  return json({ nome: (await grupo.conta()).nome }, 200, cookie(sessao, DIAS_LOGADO * 86_400))
 }
 
 export default {
@@ -43,21 +114,10 @@ export default {
     const grupo = env.GRUPO.get(env.GRUPO.idFromName('grupo'))
     const rota = `${request.method} ${url.pathname}`
 
-    if (rota === 'POST /api/entrar') {
-      const { codigo } = await request.json().catch(() => ({}))
-      if (!(await grupo.podeTentar())) return json({ erro: 'Muitas tentativas. Espere 15 minutos.' }, 429)
-      if (typeof codigo !== 'string' || !env.CODIGO_DONO || !(await iguais(codigo.trim(), env.CODIGO_DONO))) {
-        await grupo.errou()
-        return json({ erro: 'Código errado.' }, 401)
-      }
-      const ate = String(Date.now() + DIAS_LOGADO * 86_400_000)
-      const seguro = url.protocol === 'https:' ? ' Secure;' : ''
-      const cookie = `sessao=${ate}.${await assinar(ate, env.CODIGO_DONO)}; Path=/; Max-Age=${DIAS_LOGADO * 86_400}; HttpOnly;${seguro} SameSite=Strict`
-      return json({ ok: true }, 200, { 'Set-Cookie': cookie })
-    }
+    if (['/api/acesso', '/api/entrar', '/api/cadastrar', '/api/recuperar', '/api/sair'].includes(url.pathname)) return acesso(rota, request, env, grupo, url)
 
-    const quem = await quemPede(request, env)
-    if (!quem) return json({ erro: 'Entre com o código.' }, 401)
+    const quem = await quemPede(request, env, grupo)
+    if (!quem) return json({ erro: 'Entre com seu usuário e senha.' }, 401)
 
     if (rota === 'GET /ws') return quem === 'dono' ? grupo.fetch(request) : json({ erro: 'Só o dono.' }, 403)
     if (rota === 'GET /api/mensagens') return json(await grupo.historico(Number(url.searchParams.get('depois')) || 0))
@@ -140,6 +200,8 @@ export class Grupo extends DurableObject {
       para TEXT, extra TEXT NOT NULL DEFAULT '{}', quando INTEGER NOT NULL)`)
     this.sql('CREATE TABLE IF NOT EXISTS fotos (id INTEGER PRIMARY KEY AUTOINCREMENT, dados BLOB NOT NULL)')
     this.sql('CREATE TABLE IF NOT EXISTS guardado (chave TEXT PRIMARY KEY, valor TEXT NOT NULL)')
+    this.sql('CREATE TABLE IF NOT EXISTS sessoes (resumo TEXT PRIMARY KEY, ate INTEGER NOT NULL)')
+    this.sql('CREATE TABLE IF NOT EXISTS erros (ip TEXT NOT NULL, quando INTEGER NOT NULL)')
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('oi', 'oi'))
   }
 
@@ -224,14 +286,47 @@ export class Grupo extends DurableObject {
   }
 
   // ---------- entrada ----------
-  podeTentar() {
-    const erros = JSON.parse(this.ler('erros', '[]')).filter((t) => Date.now() - t < 15 * 60_000)
-    return erros.length < ERROS_DE_CODIGO
+  conta() {
+    return JSON.parse(this.ler('conta', 'null'))
   }
 
-  errou() {
-    const erros = JSON.parse(this.ler('erros', '[]')).filter((t) => Date.now() - t < 15 * 60_000)
-    this.gravar('erros', JSON.stringify([...erros, Date.now()]))
+  cadastrar(conta) {
+    if (this.conta()) return false
+    this.gravar('conta', JSON.stringify(conta))
+    return true
+  }
+
+  trocarSenha(sal, segredo) {
+    this.gravar('conta', JSON.stringify({ ...this.conta(), sal, segredo }))
+    this.sql('DELETE FROM sessoes')
+    for (const ws of this.ctx.getWebSockets()) ws.close(1008, 'A senha mudou')
+  }
+
+  abrirSessao(resumo, ate) {
+    this.sql('DELETE FROM sessoes WHERE ate < ?', Date.now())
+    this.sql('INSERT INTO sessoes VALUES (?, ?)', resumo, ate)
+  }
+
+  sessaoVale(resumo) {
+    return this.sql('SELECT 1 FROM sessoes WHERE resumo = ? AND ate > ?', resumo, Date.now()).length > 0
+  }
+
+  sair(resumo) {
+    this.sql('DELETE FROM sessoes WHERE resumo = ?', resumo)
+  }
+
+  podeTentar(ip) {
+    this.sql('DELETE FROM erros WHERE quando < ?', Date.now() - 15 * 60_000)
+    const [{ dele, todos }] = this.sql('SELECT COUNT(*) AS todos, COALESCE(SUM(ip = ?), 0) AS dele FROM erros', ip)
+    return dele < ERROS_POR_IP && todos < ERROS_NO_TOTAL
+  }
+
+  errou(ip) {
+    this.sql('INSERT INTO erros VALUES (?, ?)', ip, Date.now())
+    const [{ dele }] = this.sql('SELECT COUNT(*) AS dele FROM erros WHERE ip = ?', ip)
+    if (dele !== ERROS_POR_IP) return
+    console.warn('Entrada bloqueada por excesso de erros')
+    this.anotar({ quem: 'iris', texto: `Alguém errou a senha ou o código ${ERROS_POR_IP} vezes. Bloqueei a origem por 15 minutos. Se não foi você, troque a senha em "Esqueci a senha".`, tipo: 'ajuda', para: 'dono' })
   }
 
   // ---------- ao vivo ----------

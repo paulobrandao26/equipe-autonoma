@@ -14,16 +14,23 @@
 <body>
 <form id="entrada" hidden>
   <div class="retratos" aria-hidden="true"></div>
-  <h1>Sua equipe está esperando a ordem</h1>
-  <label for="codigo">Código do dono</label>
-  <input id="codigo" type="password" autocomplete="current-password" required>
-  <button>Entrar</button>
+  <h1 id="titulo-entrada">Entre para falar com a equipe</h1>
+  <p id="explica" hidden></p>
+  <label data-em="cadastrar">Seu nome<input name="nome" autocomplete="name" maxlength="60"></label>
+  <label data-em="cadastrar">Usuário<input name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="30"></label>
+  <label data-em="cadastrar">E-mail<input name="email" type="email" autocomplete="email" maxlength="120"></label>
+  <label data-em="entrar">Usuário ou e-mail<input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120"></label>
+  <label data-em="codigo">Código do dono<input name="codigo" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <label data-em="entrar cadastrar recuperar"><span id="nome-senha">Senha</span><input name="senha" type="password" maxlength="200"></label>
+  <label class="mostrar"><input type="checkbox" id="mostrar-senha"> Mostrar a senha</label>
+  <button id="acao">Entrar</button>
+  <button type="button" id="trocar" class="texto">Esqueci a senha</button>
   <p id="erro-entrada" role="alert"></p>
 </form>
 
 <div id="grupo" hidden>
   <header>
-    <div id="topo"><b>Canteiro</b><button id="abrir-projetos">Projetos</button></div>
+    <div id="topo"><b>Canteiro</b><span><button id="abrir-projetos">Projetos</button> <button id="sair">Sair</button></span></div>
     <nav id="equipe" aria-label="Filtrar por pessoa"></nav>
     <p id="situacao" role="status"></p>
     <button id="parar" hidden>Parar o trabalho</button>

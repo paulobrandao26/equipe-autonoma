@@ -39,7 +39,7 @@ A Íris responde cada item numerado do `seguranca.md` com passou, falhou, não s
 
 - Os agentes só escrevem cinco arquivos, com nomes fixos, conferidos por regras antes de rodar.
 - Na nuvem, o código deles roda no Docker, sem rede e sem as chaves. Sem Docker, no computador, o Node bloqueia arquivos e comandos fora da pasta temporária, mas não bloqueia a internet nas versões antes da 25.
-- O grupo só abre com o código do dono.
+- O grupo tem uma conta só, a do dono. O primeiro cadastro pede o código do dono, e depois o cadastro fecha. A senha não sai do aparelho: o navegador manda uma chave feita com PBKDF2 (600 mil voltas), guardada assinada. Oito erros bloqueiam a origem por 15 minutos. O código do dono recupera o acesso.
 - `pare` no grupo interrompe a equipe antes do próximo passo.
 
 ## Na nuvem

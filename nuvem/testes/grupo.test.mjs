@@ -25,6 +25,9 @@ const pedir = (metodo, caminho, { corpo, ...headers } = {}) =>
   fetch(URL_BASE + caminho, { method: metodo, headers, body: corpo && JSON.stringify(corpo) })
 const motor = { Authorization: 'Bearer motor-de-teste' }
 
+const CHAVE = 'a'.repeat(64)
+const SAL = 'b'.repeat(32)
+
 test('sem código ninguém lê nem escreve', async () => {
   for (const [m, c] of [['GET', '/api/mensagens'], ['POST', '/api/mensagens'], ['GET', '/ws'], ['GET', '/api/projeto'], ['GET', '/api/arquivos/api.js']]) {
     assert.equal((await pedir(m, c)).status, 401, c)
@@ -34,9 +37,20 @@ test('sem código ninguém lê nem escreve', async () => {
 })
 
 test('o dono entra, manda a ordem e o motor recebe uma vez só', async () => {
-  const r = await pedir('POST', '/api/entrar', { corpo: { codigo: 'dono-de-teste' } })
-  assert.match(r.headers.get('set-cookie'), /HttpOnly.*SameSite=Strict/)
-  cookie = { Cookie: r.headers.get('set-cookie').split(';')[0] }
+  const corpo = { nome: 'Dona Teste', usuario: 'Dona', email: 'dona@exemplo.com', chave: CHAVE, sal: SAL }
+  assert.equal((await pedir('POST', '/api/cadastrar', { corpo })).status, 401) // sem o código, ninguém toma o grupo
+  assert.equal((await pedir('POST', '/api/cadastrar', { corpo: { ...corpo, codigo: 'dono-de-teste', email: 'x' } })).status, 400)
+  assert.equal((await pedir('POST', '/api/cadastrar', { corpo: { ...corpo, codigo: 'dono-de-teste' } })).status, 200)
+  assert.equal((await pedir('POST', '/api/cadastrar', { corpo: { ...corpo, codigo: 'dono-de-teste' } })).status, 409) // uma conta só
+  assert.equal((await pedir('POST', '/api/entrar', { corpo: { login: 'dona', chave: 'c'.repeat(64) } })).status, 401)
+  assert.equal((await pedir('POST', '/api/entrar', { corpo: { login: 'outra', chave: CHAVE } })).status, 401)
+  for (const login of ['dona', 'DONA@exemplo.com']) {
+    const r = await pedir('POST', '/api/entrar', { corpo: { login, chave: CHAVE } })
+    assert.match(r.headers.get('set-cookie'), /HttpOnly.*SameSite=Strict/)
+    cookie = { Cookie: r.headers.get('set-cookie').split(';')[0] }
+  }
+  const antes = await (await pedir('GET', '/api/acesso')).json()
+  assert.deepEqual(antes, { temConta: true, sal: SAL, entrou: false, nome: '', semCodigo: false }) // nada sobre a conta para quem está fora
   assert.equal((await pedir('POST', '/api/mensagens', { ...cookie, corpo: { texto: 'Quero um app', quem: 'marta' } })).status, 201)
   const ordens = await (await pedir('GET', '/api/ordens', motor)).json()
   assert.deepEqual(ordens.map((o) => o.texto), ['Quero um app'])
@@ -54,12 +68,6 @@ test('recusa pedido vindo de outro site', async () => {
   assert.equal((await pedir('POST', '/api/mensagens', { ...cookie, Origin: 'https://outro.com', corpo: { texto: 'oi' } })).status, 403)
 })
 
-test('bloqueia quem fica chutando o código', async () => {
-  const respostas = []
-  for (let i = 0; i < 9; i++) respostas.push((await pedir('POST', '/api/entrar', { corpo: { codigo: `chute${i}` } })).status)
-  assert.deepEqual(respostas, [...Array(8).fill(401), 429])
-})
-
 test('o áudio exige entrada, tem limite e avisa quando a transcrição não está disponível', async () => {
   const mandar = (body, headers) => fetch(`${URL_BASE}/api/audio`, { method: 'POST', headers, body })
   assert.equal((await mandar('A'.repeat(200))).status, 401)
@@ -74,4 +82,33 @@ test('a lista de projetos: a equipe grava, o dono lê e não altera', async () =
   assert.equal((await pedir('PUT', '/api/projetos', { ...cookie, corpo: [] })).status, 404)
   assert.equal((await pedir('PUT', '/api/projetos', { ...motor, corpo: feitos })).status, 200)
   assert.deepEqual(await (await pedir('GET', '/api/projetos', cookie)).json(), feitos)
+})
+
+test('quem já tinha entrado com o código faz o cadastro sem ele, mas não lê o grupo', async () => {
+  const ate = String(Date.now() + 1e6)
+  const chave = await crypto.subtle.importKey('raw', Buffer.from('dono-de-teste'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const assinatura = Buffer.from(await crypto.subtle.sign('HMAC', chave, Buffer.from(ate))).toString('hex')
+  const antiga = { Cookie: `sessao=${ate}.${assinatura}` }
+  assert.equal((await pedir('GET', '/api/mensagens', antiga)).status, 401)
+  assert.equal((await pedir('POST', '/api/cadastrar', { ...antiga, corpo: { nome: 'x', chave: CHAVE, sal: SAL } })).status, 409) // já há conta
+})
+
+test('trocar a senha pede o código e derruba as sessões; sair encerra a sua', async () => {
+  const nova = 'd'.repeat(64)
+  assert.equal((await pedir('POST', '/api/recuperar', { corpo: { chave: nova, sal: SAL, codigo: 'errado' } })).status, 401)
+  const r = await pedir('POST', '/api/recuperar', { corpo: { chave: nova, sal: SAL, codigo: 'dono-de-teste' } })
+  assert.equal(r.status, 200)
+  assert.equal((await pedir('GET', '/api/mensagens', cookie)).status, 401)
+  assert.equal((await pedir('POST', '/api/entrar', { corpo: { login: 'dona', chave: CHAVE } })).status, 401)
+  cookie = { Cookie: r.headers.get('set-cookie').split(';')[0] }
+  assert.equal((await pedir('GET', '/api/mensagens', cookie)).status, 200)
+  await pedir('POST', '/api/sair', { ...cookie, corpo: {} })
+  assert.equal((await pedir('GET', '/api/mensagens', cookie)).status, 401)
+})
+
+test('bloqueia quem fica chutando a senha', async () => {
+  const respostas = []
+  for (let i = 0; i < 9; i++) respostas.push((await pedir('POST', '/api/entrar', { corpo: { login: 'dona', chave: 'e'.repeat(64) } })).status)
+  assert.equal(respostas.at(-1), 429)
+  assert.equal((await pedir('POST', '/api/entrar', { corpo: { login: 'dona', chave: 'd'.repeat(64) } })).status, 429) // nem com a senha certa
 })

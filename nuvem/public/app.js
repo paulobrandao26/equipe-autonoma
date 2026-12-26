@@ -35,12 +35,12 @@ function desenho(caminho) {
 }
 
 const retrato = (quem) => criar('img', { src: `fotos/${quem}.svg`, alt: '', width: 46, height: 46 })
-const nome = (quem) => (quem === 'dono' ? 'você' : EQUIPE[quem]?.[0] ?? quem)
+const nome = (quem) => (quem === 'dono' ? dono : EQUIPE[quem]?.[0] ?? quem)
 
 async function pedir(caminho, opcoes) {
   const r = await fetch(caminho, opcoes)
   const dados = await r.json().catch(() => ({}))
-  if (r.status === 401 && caminho !== '/api/entrar') mostrarEntrada()
+  if (r.status === 401 && $('entrada').hidden) mostrarEntrada()
   if (!r.ok) throw new Error(dados.erro ?? 'Sem conexão com o grupo.')
   return dados
 }
@@ -48,22 +48,82 @@ const enviar = (caminho, corpo) =>
   pedir(caminho, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
 
 // ---------- entrada ----------
-function mostrarEntrada() {
+const TEXTOS = {
+  entrar: ['Entre para falar com a equipe', 'Entrar', 'Esqueci a senha', 'Senha'],
+  cadastrar: ['Crie o seu acesso', 'Criar e entrar', '', 'Crie uma senha com 10 letras ou mais'],
+  recuperar: ['Crie uma senha nova', 'Trocar a senha e entrar', 'Voltar', 'Senha nova, com 10 letras ou mais'],
+}
+let modo = 'entrar'
+let acesso = {}
+let dono = ''
+
+function mudarModo(novo) {
+  modo = novo
+  const [titulo, acao, trocar, senha] = TEXTOS[modo]
+  $('titulo-entrada').textContent = titulo
+  $('acao').textContent = acao
+  $('trocar').textContent = trocar
+  $('trocar').hidden = !trocar
+  $('nome-senha').textContent = senha
+  $('erro-entrada').textContent = ''
+  const pedeCodigo = modo === 'recuperar' || (modo === 'cadastrar' && !acesso.semCodigo)
+  $('explica').hidden = !pedeCodigo
+  $('explica').textContent = modo === 'recuperar'
+    ? 'O código do dono é o que apareceu quando você pôs a equipe na nuvem. Os outros aparelhos vão sair da conta.'
+    : 'O código do dono é pedido só desta vez. Ele prova que o grupo é seu.'
+  for (const campo of $('entrada').querySelectorAll('[data-em]')) {
+    const usa = campo.dataset.em === 'codigo' ? pedeCodigo : campo.dataset.em.split(' ').includes(modo)
+    campo.hidden = !usa
+    Object.assign(campo.querySelector('input'), { disabled: !usa, required: usa })
+  }
+  const campoSenha = $('entrada').elements.senha
+  campoSenha.minLength = modo === 'entrar' ? 0 : 10
+  campoSenha.autocomplete = modo === 'entrar' ? 'current-password' : 'new-password'
+}
+
+async function mostrarEntrada() {
   $('grupo').hidden = true
   $('entrada').hidden = false
-  $('codigo').focus()
+  mudarModo(acesso.temConta === false ? 'cadastrar' : 'entrar')
 }
+
+// A senha nunca sai do aparelho: vai só a chave feita a partir dela, demorada de calcular de propósito.
+async function chaveDaSenha(senha, sal) {
+  if (!crypto.subtle) throw new Error('Abra o grupo pelo endereço que começa com https.')
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha.normalize('NFKC')), 'PBKDF2', false, ['deriveBits'])
+  const salt = Uint8Array.from(sal.match(/../g), (par) => parseInt(par, 16))
+  return hex(new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600_000 }, base, 256)))
+}
+const hex = (dados) => [...dados].map((b) => b.toString(16).padStart(2, '0')).join('')
 
 $('entrada').addEventListener('submit', async (evento) => {
   evento.preventDefault()
   $('erro-entrada').textContent = ''
+  $('acao').disabled = true
   try {
-    await enviar('/api/entrar', { codigo: $('codigo').value })
-    $('codigo').value = ''
+    const { senha, ...dados } = Object.fromEntries(new FormData($('entrada')))
+    if (modo === 'entrar') acesso = await pedir('/api/acesso') // o sal muda quando a senha é trocada
+    if (modo !== 'entrar') {
+      const fraca = [dados.usuario, dados.nome, dados.email?.split('@')[0]].some((p) => p?.length > 2 && senha.toLowerCase().includes(p.toLowerCase()))
+      if (fraca || /^(.)\1+$|^0?123456789|senha|password|qwerty/i.test(senha)) throw new Error('Esta senha é fácil de adivinhar. Use uma frase só sua.')
+      dados.sal = hex(crypto.getRandomValues(new Uint8Array(16)))
+    }
+    if (modo === 'entrar' && !acesso.sal) return mostrarEntrada()
+    await enviar(`/api/${modo}`, { ...dados, chave: await chaveDaSenha(senha, dados.sal ?? acesso.sal) })
+    $('entrada').reset()
+    $('entrada').elements.senha.type = 'password'
     abrir()
   } catch (erro) {
     $('erro-entrada').textContent = erro.message
+  } finally {
+    $('acao').disabled = false
   }
+})
+$('trocar').addEventListener('click', () => mudarModo(modo === 'entrar' ? 'recuperar' : 'entrar'))
+$('mostrar-senha').addEventListener('change', (e) => { $('entrada').elements.senha.type = e.target.checked ? 'text' : 'password' })
+$('sair').addEventListener('click', async () => {
+  await enviar('/api/sair', {}).catch(() => {})
+  location.reload()
 })
 
 // ---------- mensagens ----------
@@ -142,9 +202,9 @@ function respondida(m) {
 function citacao(m) {
   if (!m.para || m.para === m.quem) return null
   const original = respondida(m)
-  if (!original) return criar('p', { className: 'citacao' }, criar('b', { textContent: `Para ${m.para === 'dono' ? 'o dono' : nome(m.para)}` }))
+  if (!original) return criar('p', { className: 'citacao' }, criar('b', { textContent: `Para ${nome(m.para)}` }))
   return criar('button', { className: 'citacao', title: 'Ir para esta mensagem', onclick: () => irPara(original.id) },
-    criar('b', { textContent: `Respondendo ${m.para === 'dono' ? 'ao dono' : `a ${nome(m.para)}`}` }), criar('span', { textContent: original.texto }))
+    criar('b', { textContent: `Respondendo a ${nome(m.para)}` }), criar('span', { textContent: original.texto }))
 }
 
 function irPara(id) {
@@ -156,7 +216,7 @@ function irPara(id) {
 function linha(m, anterior) {
   const hora = new Date(m.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
   const relogio = criar('time', { className: 'hora', textContent: hora, dateTime: new Date(m.quando).toISOString() })
-  if (m.quem === 'dono') return criar('li', { className: 'dono', id: `m${m.id}` }, criar('div', { className: 'balao' }, criar('p', { className: 'quem' }, criar('b', { textContent: 'Você' }), ', dono'), m.texto, relogio), retrato('dono'))
+  if (m.quem === 'dono') return criar('li', { className: 'dono', id: `m${m.id}` }, criar('div', { className: 'balao' }, criar('p', { className: 'quem' }, criar('b', { textContent: dono }), ', dono'), m.texto, relogio), retrato('dono'))
   const [quem, papel] = EQUIPE[m.quem]
   const seguida = anterior?.quem === m.quem && anterior.para === m.para ? ' seguida' : ''
   const cabeca = criar('p', { className: 'quem' }, criar('b', { textContent: quem }), `, ${papel}`)
@@ -385,7 +445,11 @@ function ligar() {
   este.onclose = () => {
     if (este !== ws || $('grupo').hidden) return
     $('situacao').textContent = 'Sem conexão. Tentando de novo.'
-    setTimeout(() => este === ws && ligar(), espera)
+    // Pede as mensagens antes: se a sessão acabou, isso leva à tela de entrada.
+    setTimeout(async () => {
+      await atualizar().catch(() => {})
+      if (este === ws && !$('grupo').hidden) ligar()
+    }, espera)
     espera = Math.min(espera * 2, 30_000)
   }
 }
@@ -396,6 +460,9 @@ document.addEventListener('visibilitychange', () => {
 
 async function abrir() {
   try {
+    acesso = await pedir('/api/acesso')
+    if (!acesso.entrou) return mostrarEntrada()
+    dono = acesso.nome.split(' ')[0]
     await atualizar()
   } catch (erro) {
     if ($('entrada').hidden) {

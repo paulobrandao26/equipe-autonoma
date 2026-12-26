@@ -24,3 +24,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Conferir se o grupo responde e não mostra nada a quem está fora
+        env:
+          GRUPO_URL: ${{ vars.GRUPO_URL }}
+        run: |
+          sleep 5
+          curl -fsS "$GRUPO_URL/api/acesso" | sed 's/"sal":"[^"]*"/"sal":"..."/'
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$GRUPO_URL/api/mensagens")" = 401

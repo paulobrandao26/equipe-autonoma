@@ -144,7 +144,7 @@ def main() -> None:
     })  # fmt: skip
     gh.guardar_variavel(repo, "GRUPO_URL", endereco)
 
-    print(f"\nPronto. A equipe está na nuvem.\n\nEndereço: {endereco}\nCódigo do dono: {codigo}\n")
+    print(f"\nPronto. A equipe está na nuvem.\n\nEndereço: {endereco}\nCódigo do dono: {codigo}\n\nGuarde o código: ele cria o seu login na primeira vez e recupera o acesso se você esquecer a senha.\n")
     print("Abra o endereço no celular e use Adicionar à tela inicial. Pode desligar o computador.")
     webbrowser.open(endereco)
 
