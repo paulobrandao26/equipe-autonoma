@@ -14,6 +14,7 @@ from oficina import TELAS, Oficina, conferir
 
 PUBLICAR = re.compile(r"^\s*(pode\s+)?(publicar|publica|publique)\s*[.!]*\s*$", re.I)
 AGORA_NAO = re.compile(r"^\s*(não publicar|deixar para depois)\s*[.!]*\s*$", re.I)
+NAO_SEI = re.compile(r"^\s*(eu\s+)?não sei\b.{0,15}$", re.I)
 MAX_VOLTAS = 3  # devoluções para a mesma pessoa antes de chamar o dono
 
 
@@ -122,13 +123,18 @@ class Equipe:
     def ouvir(self, e: Estado) -> None:
         """Responde às perguntas do dono na hora. Só ordem de verdade vai para a fila e muda o app."""
         for texto in self.grupo.ordens_novas():
+            print(f"[dono] {texto[:300]}", flush=True)
             if AGORA_NAO.match(texto):
                 self.grupo.dizer("marta", "Combinado, não faço nada agora. O que está feito fica guardado.", para="dono")
                 continue
             if not PUBLICAR.match(texto):
-                pergunta = f"Situação do trabalho:\n{situacao(e)}\n\nConversa até aqui:\n{self.grupo.conversa()}\n\nMensagem do dono:\n{texto}"
+                lista = self.estante.lista() if self.estante else []
+                guardados = "\nApps já feitos:\n" + "\n".join(lista) if lista else ""
+                pergunta = f"Sobre a equipe:\n{a.SOBRE_A_EQUIPE}\n\nSituação do trabalho:\n{situacao(e)}{guardados}\n\nConversa até aqui:\n{self.grupo.conversa()}\n\nMensagem do dono:\n{texto}"
                 r = self.ia.pedir("marta", f"{a.MARTA}\n{a.CONVERSAR}", pergunta, a.CONVERSA, teto=1000)
                 if r["tipo"] != "ordem":
+                    if NAO_SEI.match(r["mensagem"]):  # resposta que não ajuda ninguém
+                        r["mensagem"] = "Essa informação eu não tenho. Posso dizer como está o app, o que cada um já fez, ou receber uma ordem nova."
                     self.grupo.dizer("marta", r["mensagem"], para="dono", opcoes=r["opcoes"][:4])
                     continue
                 if len(texto) < 40 and r["mensagem"]:  # "sim" sozinho não diz nada a quem vai programar

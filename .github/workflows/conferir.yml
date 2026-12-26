@@ -1,6 +1,10 @@
 name: Conferir com a IA de verdade
 on:
   workflow_dispatch:
+    inputs:
+      frases:
+        description: Só as frases com este trecho (vazio = tudo, com áudio)
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -17,8 +21,9 @@ jobs:
           cache: pip
       - run: sudo apt-get update -qq && sudo apt-get install -qq -y espeak-ng ffmpeg > /dev/null
       - run: pip install -q -r requirements.txt
-      - run: python testes/ao_vivo.py
+      - run: python testes/ao_vivo.py "$FRASES"
         env:
+          FRASES: ${{ inputs.frases }}
           GRUPO_URL: ${{ vars.GRUPO_URL }}
           TOKEN_MOTOR: ${{ secrets.TOKEN_MOTOR }}
           IA_CHAVE: ${{ secrets.IA_CHAVE }}

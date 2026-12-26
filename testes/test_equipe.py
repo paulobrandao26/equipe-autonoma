@@ -385,3 +385,12 @@ def test_botoes_de_resposta():
     assert equipe.ordens({}) == [] and "Combinado" in grupo.falas[-1][3]
     assert equipe.ordens({}) == [] and grupo.extras[-1]["opcoes"] == ["Sim", "Não"]
     assert equipe.ordens({}) == ["Sim (Deixar o fundo azul.)"]
+
+
+def test_marta_nunca_responde_so_nao_sei():
+    class Seca(ensaio.IaDeEnsaio):
+        def pedir(self, *_, **__):
+            return {"tipo": "pergunta", "mensagem": "Não sei.", "opcoes": []}
+
+    grupo = GrupoFalso(["Quanto custa?"])
+    assert Equipe(Seca(), grupo, None).ordens({}) == [] and "Posso dizer" in grupo.falas[-1][3]

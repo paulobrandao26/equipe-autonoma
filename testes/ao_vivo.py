@@ -1,10 +1,11 @@
 """Confere com os serviços de verdade, sem escrever nada no grupo: a Marta entende o que o dono diz, e o áudio vira texto certo.
 
-Roda no GitHub, pelo "Conferir com a IA de verdade". Gasta 7 pedidos da Groq e cerca de meio minuto de áudio.
+Roda no GitHub, pelo "Conferir com a IA de verdade". Gasta 9 pedidos da Groq e cerca de meio minuto de áudio.
 """
 
 import base64
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,7 @@ PROJETO = {
 }  # fmt: skip
 FRASES = {
     "muito bom gostei do trabalho": "conversa", "bom dia marta": "conversa", "ficou feio demais isso aí": "conversa", "como está o projeto?": "pergunta",
-    "obrigado, marta": "conversa", "dá pra deixar o fundo azul?": "ordem", "quero um app de anotar gastos": "ordem",
+    "obrigado, marta": "conversa", "quem faz a parte do banco de dados?": "pergunta", "quanto tempo vocês levam pra fazer um app?": "pergunta", "dá pra deixar o fundo azul?": "ordem", "quero um app de anotar gastos": "ordem",
 }  # fmt: skip
 AUDIOS = ["Marta, como está o projeto da lista de compras?", "Quero um aplicativo para anotar meus gastos do mês. O Bento faz a API e a Lia faz a tela."]
 
@@ -31,7 +32,7 @@ AUDIOS = ["Marta, como está o projeto da lista de compras?", "Quero um aplicati
 def conversas() -> int:
     erros, ia = 0, Ia(avisar_espera=lambda s: print(f"esperando {s} s"))
     for frase, esperado in FRASES.items():
-        pergunta = f"Situação do trabalho:\n{situacao(PROJETO)}\n\nConversa até aqui:\nNada ainda.\n\nMensagem do dono:\n{frase}"
+        pergunta = f"Sobre a equipe:\n{a.SOBRE_A_EQUIPE}\n\nSituação do trabalho:\n{situacao(PROJETO)}\n\nConversa até aqui:\nNada ainda.\n\nMensagem do dono:\n{frase}"
         r = ia.pedir("marta", f"{a.MARTA}\n{a.CONVERSAR}", pergunta, a.CONVERSA, teto=1000)
         certo = r["tipo"] == esperado
         erros += not certo
@@ -58,4 +59,7 @@ def audios() -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1]:  # só as frases com este trecho, para poupar a cota
+        FRASES = {f: t for f, t in FRASES.items() if re.search(sys.argv[1], f)}
+        AUDIOS = []
     sys.exit(1 if conversas() + audios() else 0)
