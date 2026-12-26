@@ -184,6 +184,23 @@ def test_ia_espera_o_limite_e_troca_de_modelo_quando_a_cota_acaba(monkeypatch):
     assert [p["model"] for p in pedidos] == ["openai/gpt-oss-120b"] * 3 + ["openai/gpt-oss-20b"]
 
 
+def test_cota_do_dia_acaba_em_todos_e_diz_a_hora_da_volta(monkeypatch):
+    formato = modulo_ia.objeto(mensagem=modulo_ia.TEXTO)
+    pequeno = "requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s"
+    grande = "tokens per day (TPD): Limit 200000, Used 199729, Requested 1986. Please try again in 12m20.87s"
+    ia, pedidos = ia_com([httpx.Response(429, text=pequeno), httpx.Response(429, text=grande)], monkeypatch)
+    ia.folego = 12_000
+    with pytest.raises(modulo_ia.CotaAcabou) as erro:
+        ia.pedir("nina", "s", "m", formato, leve=True)
+    assert [p["model"] for p in pedidos] == ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]  # o leve começa pelo menor
+    minutos = (erro.value.volta - modulo_ia.time.time()) / 60
+    assert 83 < minutos < 86  # o tempo de voltar uma rodada inteira, e não os 12 min de uma pergunta
+    assert erro.value.hora in str(erro.value)
+    with pytest.raises(modulo_ia.CotaAcabou):
+        ia.pedir("nina", "s", "m", formato)
+    assert len(pedidos) == 2  # não insiste antes da hora
+
+
 def test_chave_errada_para_na_hora(monkeypatch):
     ia, pedidos = ia_com([httpx.Response(401)], monkeypatch)
     with pytest.raises(modulo_ia.IaIndisponivel):

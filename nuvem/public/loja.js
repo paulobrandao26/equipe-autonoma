@@ -87,11 +87,12 @@ const resta = (p, onde) => {
 
 // A faixa do alto conta o que está acontecendo e leva ao próximo passo com um toque.
 export function desenharFaixa() {
-  const n = esperando().length, agora = naLoja()
+  const n = esperando().length, agora = naLoja(), fila = naLoja('na_fila')
   let partes
   if (agora) {
     partes = ['A equipe está trabalhando', agora.fazendo && agora.quem ? `${{ clara: 'Clara', davi: 'Davi', nina: 'Nina' }[agora.quem] ?? 'A equipe'} está ${agora.fazendo}.` : 'Eles estão chegando.', 'Acompanhar', () => verEquipe(agora.id)]
   } else if (n) partes = [n === 1 ? 'A equipe tem 1 proposta para você' : `A equipe tem ${n} propostas para você`, 'Veja o motivo e a conta de cada uma. Nada acontece sem o seu sim.', 'Decidir', () => trocarVista('painel')]
+  else if (fila) partes = [`A equipe deve voltar às ${new Date(fila.volta).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`, 'A cota grátis da IA acabou por agora. A loja continua aberta, e o seu pedido está na fila.']
   else partes = ['Compre algo e veja a equipe reagir', 'Davi cuida do estoque, Nina negocia as compras e Clara fala com você.']
   const [titulo, texto, botao, acao] = partes
   const nova = criar('div', { className: `apresenta${agora ? ' andando' : ''}` }, retratos(), criar('div', {}, criar('b', { textContent: titulo }), criar('p', { textContent: texto })),
@@ -146,7 +147,7 @@ async function comprar(p, qtd) {
   }
   try {
     const r = await enviar('/api/loja/compra', { produto: p.id, qtd })
-    if (r.chamou) avisar(`Compra feita. O estoque de ${p.nome} ficou baixo, e a equipe foi chamada.`, 'Ver a equipe', () => verEquipe(naLoja()?.id))
+    if (r.chamou) avisar(r.texto, 'Ver a equipe', () => verEquipe(naLoja()?.id))
     else avisar(r.texto)
   } catch (erro) {
     p.estoque = antes

@@ -482,7 +482,7 @@ $('fechar').addEventListener('click', () => $('arquivo').close())
 
 // ---------- conversas ----------
 const ESTADOS = {
-  trabalhando: 'Trabalhando', acordando: 'Acordando a equipe', esperando: 'Esperando você', pronto: 'Pronto, fora do ar', no_ar: 'No ar', parado: 'Parado', novo: 'Sem pedido ainda',
+  trabalhando: 'Trabalhando', acordando: 'Acordando a equipe', esperando: 'Esperando você', na_fila: 'Na fila da IA', pronto: 'Pronto, fora do ar', no_ar: 'No ar', parado: 'Parado', novo: 'Sem pedido ainda',
 }
 const vistas = () => JSON.parse(localStorage.getItem('vistas') ?? '{}')
 
@@ -596,7 +596,7 @@ function mostrarVista(nova) {
 larga.addEventListener('change', () => trocarVista(vista))
 
 // O que a equipe da loja está fazendo agora, para a vitrine contar.
-export const naLoja = () => [...conversas.values()].find((c) => c.grupo === 'loja' && ['trabalhando', 'acordando'].includes(c.estado))
+export const naLoja = (...estados) => [...conversas.values()].find((c) => c.grupo === 'loja' && (estados.length ? estados : ['trabalhando', 'acordando']).includes(c.estado))
 export async function verEquipe(id) {
   trocarVista('equipe')
   if (id && id !== atual) await trocarConversa(id)

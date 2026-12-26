@@ -24,9 +24,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 load_dotenv(Path(__file__).parent.parent / ".env")
 
 from grupo import Grupo  # noqa: E402
-from ia import NUMERO, TEXTO, Ia, IaIndisponivel, escolha, lista, objeto  # noqa: E402
+from ia import NUMERO, TEXTO, CotaAcabou, Ia, IaIndisponivel, escolha, lista, objeto  # noqa: E402
 
 VOLTAS_MAXIMO = 2
+OLHAR_DE_NOVO = "Olhe o estoque de novo"  # o botão já diz o que é: não gasta uma pergunta para entender
 
 REGRAS = """Você trabalha na equipe de estoque e compras de uma loja fictícia de alimentos, em português do Brasil.
 Fale simples e curto, como em um grupo de trabalho. Sem emoji, sem travessão, sem inglês.
@@ -101,6 +102,7 @@ FORMATO_CLARA = objeto(decisao=escolha("aprovar", "devolver_davi", "devolver_nin
 
 class Estado(TypedDict, total=False):
     pedido: str
+    todos: bool  # o dono pediu: olha a loja inteira, e não só o que tem sinal
     analise: dict
     decisoes: list[dict]
     compras: list[dict]
@@ -242,8 +244,13 @@ class EquipeDaLoja:
 
     def davi(self, e: Estado) -> dict:
         self.grupo.trabalhando("davi", "vendo o que vai faltar, vencer ou encalhar")
-        produtos = e["analise"]["produtos"]
-        mensagem = f"Por que a equipe foi chamada:\n{e['pedido'][:900]}\n\nProdutos:\n" + "\n".join(linha(p) for p in produtos) + self._correcoes(e, "davi")
+        produtos = [p for p in e["analise"]["produtos"] if e.get("todos") or p["sinal"] != "bem"]
+        if (volta := e.get("volta")) and volta.get("so"):
+            produtos = [p for p in produtos if p["id"] in volta["so"]]  # refaz só o que faltou, sem reler a loja
+        if not produtos:
+            return {"decisoes": e.get("decisoes") or [], "volta": None}
+        pede = [p["id"] for p in produtos if p["sinal"] in COM_SINAL]
+        mensagem = f"Por que a equipe foi chamada:\n{e['pedido'][:900]}\n\nDecida sobre estes {len(pede)}, todos: {', '.join(pede)}.\n\nProdutos:\n" + "\n".join(linha(p) for p in produtos) + self._correcoes(e, "davi")
         r = self.ia.pedir("davi", DAVI, mensagem, formato_davi([p["id"] for p in produtos]), teto=3200, esforco="medium")
         # Na correção, o que ele já tinha decidido continua valendo.
         decisoes = list({d["produto"]: d for d in [*(e["decisoes"] if e.get("volta") else []), *r["decisoes"]]}.values())
@@ -252,11 +259,11 @@ class EquipeDaLoja:
         if e["voltas"] >= VOLTAS_MAXIMO:
             antes = {d["produto"]: d for d in e.get("decisoes", []) if d["acao"] != "comprar"}
             decisoes = [antes.get(d["produto"], d | {"acao": "avisar"}) if d["produto"] in vencendo and d["acao"] == "comprar" else d for d in decisoes]
-        nomes = {p["id"]: p["nome"] for p in produtos}
+        nomes = {p["id"]: p["nome"] for p in e["analise"]["produtos"]}
         acoes = {"comprar": "comprar", "promocao": "promoção", "avisar": "avisar", "esperar": "esperar"}
         self.grupo.dizer("davi", r["mensagem"], para="clara", lista=[f"{nomes[d['produto']]}: {acoes[d['acao']]}. {d['motivo']}" for d in decisoes])
         if (erros := conferir_davi(e["analise"], decisoes)) and e["voltas"] < VOLTAS_MAXIMO:
-            return {"decisoes": decisoes} | self._devolver(e, "davi", erros, "Davi, ficou coisa para trás no estoque. Completa, por favor.")
+            return {"decisoes": decisoes} | self._devolver(e, "davi", erros, "Davi, ficou coisa para trás no estoque. Completa, por favor.", so=[p["id"] for p in e["analise"]["produtos"] if any(f"{p['nome']} " in x for x in erros)])
         return {"decisoes": decisoes, "volta": None}
 
     def ler(self, e: Estado) -> dict:
@@ -266,12 +273,12 @@ class EquipeDaLoja:
         if e["analise"]["recados"]:
             nomes = "\n".join(f"{p['id']}: {p['nome']} {p['tamanho']}" for p in e["analise"]["produtos"])
             formato = formato_ler([p["id"] for p in e["analise"]["produtos"]], sorted({r["de"] for r in e["analise"]["recados"]}))
-            mudancas = self.ia.pedir("nina", LER, f"Produtos da loja:\n{nomes}\n\n{recados(e['analise'])}", formato, teto=1200)["mudancas"]
+            mudancas = self.ia.pedir("nina", LER, f"Produtos da loja:\n{nomes}\n\n{recados(e['analise'])}", formato, teto=1200, leve=True)["mudancas"]
         ofertas, avisos = aplicar(e["analise"], mudancas)
         return {"ofertas": ofertas, "avisos": avisos}
 
     def nina(self, e: Estado) -> dict:
-        pedidos = [d["produto"] for d in e["decisoes"] if d["acao"] == "comprar" and e["ofertas"][d["produto"]]]
+        pedidos = [d["produto"] for d in e["decisoes"] if d["acao"] == "comprar" and e.get("ofertas", {}).get(d["produto"])]
         if not pedidos:
             if e["avisos"]:
                 self.grupo.dizer("nina", "Nada para comprar agora. Dos recados, separei o que importa.", para="clara", lista=e["avisos"])
@@ -290,12 +297,15 @@ class EquipeDaLoja:
     def clara(self, e: Estado) -> dict:
         pedidos = [d["produto"] for d in e["decisoes"] if d["acao"] == "comprar"]
         self.grupo.trabalhando("clara", "conferindo o trabalho dos dois")
-        erros = conferir(e["analise"], e["ofertas"], pedidos, e["compras"])
+        if not pedidos and not any(d["acao"] == "promocao" for d in e["decisoes"]):  # nada a propor: não gasta uma pergunta para dizer isso
+            avisos = [d["motivo"] for d in e["decisoes"] if d["acao"] == "avisar"]
+            return {"volta": None, "resumo": " ".join(["Olhamos o estoque e não há nada para comprar agora.", *avisos])}
+        erros = conferir(e["analise"], e.get("ofertas", {}), pedidos, e["compras"])
         if erros and e["voltas"] < VOLTAS_MAXIMO:
             return self._devolver(e, "nina", erros, "Nina, a conferência achou erro nas contas da compra. Corrija, por favor.")
         compras = e["compras"]
         if erros:  # insistiu no erro: fica de fora o que está errado, e o dono fica sabendo
-            compras = [c for c in compras if not conferir(e["analise"], e["ofertas"], [c["produto"]], [c])]
+            compras = [c for c in compras if not conferir(e["analise"], e.get("ofertas", {}), [c["produto"]], [c])]
         usados = {c["produto"] for c in compras} | {d["produto"] for d in e["decisoes"]}
         produtos = {p["id"]: p for p in e["analise"]["produtos"]}
         texto = "\n\n".join([
@@ -315,9 +325,9 @@ class EquipeDaLoja:
             resumo = f"As propostas estão prontas, mas ainda tenho uma dúvida. Olhe com atenção antes de aprovar: {' '.join(r['correcoes'])}"
         return {"compras": compras, "volta": None, "resumo": resumo + aviso}
 
-    def _devolver(self, e: Estado, para: str, correcoes: list[str], mensagem: str) -> dict:
+    def _devolver(self, e: Estado, para: str, correcoes: list[str], mensagem: str, so: list[str] | None = None) -> dict:
         self.grupo.dizer("clara", mensagem, tipo="devolvido", para=para, correcoes=correcoes, vez=e["voltas"] + 1)
-        return {"volta": {"para": para, "correcoes": correcoes}, "voltas": e["voltas"] + 1}
+        return {"volta": {"para": para, "correcoes": correcoes, "so": so}, "voltas": e["voltas"] + 1}
 
     def propor(self, e: Estado) -> dict:
         self.grupo.trabalhando("clara", "preparando as propostas para você")
@@ -363,7 +373,7 @@ def montar(equipe: EquipeDaLoja):
         g.add_node(no.__name__, no)
     g.add_edge(START, "olhar")
     g.add_edge("olhar", "davi")
-    g.add_conditional_edges("davi", lambda e: "davi" if e.get("volta") else "nina" if "ofertas" in e else "ler", ["davi", "ler", "nina"])
+    g.add_conditional_edges("davi", lambda e: "davi" if e.get("volta") else "nina" if "ofertas" in e or not any(d["acao"] == "comprar" for d in e["decisoes"]) else "ler", ["davi", "ler", "nina"])
     g.add_edge("ler", "nina")
     g.add_edge("nina", "clara")
     g.add_conditional_edges("clara", lambda e: e["volta"]["para"] if e.get("volta") else "propor", ["davi", "nina", "propor"])
@@ -429,7 +439,7 @@ def cuidar(conversa: int, ensaio: bool, prova: bool = False) -> None:
 
         ia = IaDeEnsaio(pausa=float(os.getenv("ENSAIO_PAUSA", "2")))
     else:
-        ia = Ia(avisar_espera=lambda s: prova or grupo.trabalhando("clara", f"esperando a vez na IA por {s} s"))
+        ia = Ia(avisar_espera=lambda s: prova or grupo.trabalhando("clara", f"esperando a vez na IA por {s} s"), folego=12_000)
     if prova:
         fazer_prova(ia, grupo)
         return
@@ -441,22 +451,27 @@ def cuidar(conversa: int, ensaio: bool, prova: bool = False) -> None:
                 grupo.dizer("clara", "Certo, paramos aqui.", para="dono")
                 continue
             # O que a loja conta já é motivo para trabalhar. O que o dono escreve pode ser só uma pergunta.
-            pedidos = [t for quem, t in ordens if quem == "loja" or equipe.precisa_de_rodada(t)]
+            pedidos = [t for quem, t in ordens if quem == "loja" or t == OLHAR_DE_NOVO or equipe.precisa_de_rodada(t)]
             if pedidos:
                 ia.uso = {"pedidos": 0, "entrada": 0, "saida": 0}
-                for _ in grafo.stream({"pedido": "\n".join(pedidos[-4:])}, {"recursion_limit": 30}, stream_mode="values"):
+                for _ in grafo.stream({"pedido": "\n".join(pedidos[-4:]), "todos": any(q != "loja" for q, _ in ordens)}, {"recursion_limit": 30}, stream_mode="values"):
                     if grupo.mandou_parar():
                         grupo.dizer("clara", "Certo, paramos aqui. Nenhuma proposta nova foi feita.", para="dono")
                         break
+                print(f"Uso da rodada: {ia.uso}, modelos {getattr(ia, 'usados', None)}", flush=True)
             grupo.trabalhando(None)
         grupo.trabalhando(None)
+    except CotaAcabou as erro:
+        grupo.esperar_cota(erro.volta, devolver=True)
+        grupo.dizer("clara", f"Tivemos de parar. {erro} Não precisa fazer nada: seguimos sozinhos nessa hora.", para="dono")
+        grupo.trabalhando(None)
     except IaIndisponivel as erro:
-        grupo.dizer("clara", f"Tivemos de parar. {erro}", tipo="ajuda", para="dono", opcoes=["Olhe o estoque de novo"])
+        grupo.dizer("clara", f"Tivemos de parar. {erro}", tipo="ajuda", para="dono", opcoes=[OLHAR_DE_NOVO])
         grupo.trabalhando(None)
     except httpx.HTTPError:
         raise
     except Exception:
-        grupo.dizer("clara", "Deu um erro no nosso sistema e paramos. O detalhe está no registro da execução.", tipo="ajuda", para="dono", opcoes=["Olhe o estoque de novo"])
+        grupo.dizer("clara", "Deu um erro no nosso sistema e paramos. O detalhe está no registro da execução.", tipo="ajuda", para="dono", opcoes=[OLHAR_DE_NOVO])
         grupo.trabalhando(None)
         raise
 

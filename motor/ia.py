@@ -10,12 +10,31 @@ import httpx
 
 TENTATIVAS = 8
 ESPERA_MAXIMA = 300  # segundos; acima disso é cota do dia, e outro modelo assume
-SEM_COTA = "A cota grátis da IA acabou por agora. Ela volta aos poucos: tente de novo daqui a umas 2 horas."
 PACIENCIA = 20 * 60  # quanto uma pergunta espera a vez, quando vários projetos dividem a cota por minuto
 
 
 class IaIndisponivel(RuntimeError):
     pass
+
+
+class CotaAcabou(IaIndisponivel):
+    """A cota do dia acabou em todos os modelos. `volta` é quando já dá para trabalhar de novo (segundos desde 1970)."""
+
+    def __init__(self, volta: float):
+        self.volta = volta
+        # O Brasil não tem horário de verão desde 2019; conta fixa para não depender dos fusos do Windows.
+        self.hora = time.strftime("%Hh%M", time.gmtime(volta - 3 * 3600))
+        super().__init__(f"A cota grátis da IA acabou por agora. Ela volta aos poucos e deve dar para continuar às {self.hora}.")
+
+
+def espera_da_cota(texto: str, folego: int) -> float:
+    """Segundos até a cota do dia ter fôlego para um trabalho inteiro, e não só para a próxima pergunta. Ela volta um pouco por minuto."""
+    achado = re.search(r"\((TPD|RPD)\): Limit (\d+), Used (\d+)", texto)
+    if not achado:
+        return 2 * 3600
+    limite, usado = int(achado[2]), int(achado[3])
+    precisa = min(folego if achado[1] == "TPD" else max(6, folego // 2000), limite)
+    return max(600, (usado + precisa - limite) / limite * 86400)
 
 
 def objeto(**campos) -> dict:
@@ -48,14 +67,15 @@ def segundos_de_espera(resposta: httpx.Response) -> float:
 
 
 class Ia:
-    def __init__(self, avisar_espera=lambda segundos: None, cliente: httpx.Client | None = None):
+    def __init__(self, avisar_espera=lambda segundos: None, cliente: httpx.Client | None = None, folego: int = 30_000):
         self.url = os.getenv("IA_URL", "https://api.groq.com/openai/v1").rstrip("/")
         self.modelos = [m.strip() for m in os.getenv("IA_MODELOS", "openai/gpt-oss-120b,openai/gpt-oss-20b").split(",") if m.strip()]
         self.limite_minuto = int(os.getenv("IA_TOKENS_POR_MINUTO", "8000"))
         self.esforco = os.getenv("IA_ESFORCO", "low")
         self.avisar_espera = avisar_espera
         self.cliente = cliente or httpx.Client(timeout=300)
-        self.sem_cota: set[str] = set()
+        self.folego = folego  # quanto da cota um trabalho inteiro costuma gastar
+        self.sem_cota: dict[str, float] = {}  # por modelo, quando a cota dele deve voltar
         self.usados: dict[str, int] = {}  # quantas respostas vieram de cada modelo
         self.uso = {"pedidos": 0, "entrada": 0, "saida": 0}  # o que a IA gastou, para medir o custo
         chave = os.getenv("IA_CHAVE", "")
@@ -63,16 +83,16 @@ class Ia:
             raise IaIndisponivel("Falta a IA_CHAVE no arquivo .env.")
         self.cabecalhos = {"Authorization": f"Bearer {chave}"} if chave else {}
 
-    def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 4500, esforco: str | None = None) -> dict:
+    def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 4500, esforco: str | None = None, leve: bool = False) -> dict:
+        """Trabalho leve começa pelo modelo menor, que tem uma cota separada, e poupa o maior para as decisões."""
         # O plano grátis conta a pergunta e a resposta no mesmo limite por minuto.
         entrada = int(len(sistema + mensagem + json.dumps(formato)) / 3.2)
         teto = min(teto, self.limite_minuto - entrada - 200)
         if teto < 700:
             raise IaIndisponivel("O projeto ficou grande demais para o limite por minuto deste modelo de IA.")
-        ultimo_erro = cota = ""
-        for modelo in self.modelos:
-            if modelo in self.sem_cota:
-                cota = SEM_COTA
+        ultimo_erro = ""
+        for modelo in self.modelos[::-1] if leve else self.modelos:
+            if self.sem_cota.get(modelo, 0) > time.time():
                 continue
             tentativa, esperou = -1, 0.0
             while (tentativa := tentativa + 1) < TENTATIVAS:
@@ -97,8 +117,7 @@ class Ia:
                     ultimo_erro = "limite de uso da IA"
                     espera = segundos_de_espera(r)
                     if espera > ESPERA_MAXIMA:
-                        self.sem_cota.add(modelo)
-                        cota = SEM_COTA
+                        self.sem_cota[modelo] = time.time() + espera_da_cota(r.text, self.folego)
                         print(f"{modelo}: {r.text[:300]}", flush=True)
                         break
                     if espera > 5:
@@ -125,6 +144,6 @@ class Ia:
                 except (KeyError, TypeError, ValueError):
                     pass
                 ultimo_erro = "a IA respondeu fora do formato"
-        if cota:
-            raise IaIndisponivel(cota)
+        if self.sem_cota:
+            raise CotaAcabou(min(self.sem_cota.values()))
         raise IaIndisponivel(f"A IA não respondeu: {ultimo_erro}.")

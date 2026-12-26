@@ -19,6 +19,7 @@ class Grupo:
             transport=httpx.HTTPTransport(retries=3),
         )
         self.ultima_ordem = 0
+        self.antes_da_ordem = 0
         self.parou = False
 
     def _enviar(self, metodo: str, caminho: str, **dados) -> httpx.Response:
@@ -49,12 +50,16 @@ class Grupo:
     def ordens_novas(self) -> list[str]:
         ordens = self._enviar("GET", "/api/ordens").json()
         if ordens:
-            self.ultima_ordem = ordens[-1]["id"]
+            self.ultima_ordem, self.antes_da_ordem = ordens[-1]["id"], ordens[0]["id"] - 1
             # "Lida" só depois de guardada aqui: se o motor cair no meio, a ordem não se perde.
             self._enviar("PUT", "/api/ordens", json={"ate": self.ultima_ordem})
         if any(PARAR.match(o["texto"]) for o in ordens):
             self.parou = True
         return [o["texto"] for o in ordens if not PARAR.match(o["texto"])]
+
+    def esperar_cota(self, volta: float, devolver: bool = False) -> None:
+        """A nuvem não acorda ninguém antes da hora, e depois liga a equipe se houver ordem na fila. Devolver põe a ordem de agora de volta nela."""
+        self._enviar("PUT", "/api/cota", json={"volta": int(volta * 1000), "ordem": self.antes_da_ordem if devolver else None})
 
     def mandou_parar(self) -> bool:
         """Olha entre um passo e outro, para "pare" valer antes de qualquer publicação."""

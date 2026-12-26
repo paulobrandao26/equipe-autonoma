@@ -102,6 +102,8 @@ export class Loja extends DurableObject {
 
 // ---------- rotas ----------
 const json = (dados, status = 200) => Response.json(dados, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
+const hora = (quando) => new Date(quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).replace(':', 'h')
+const chamada = (volta) => (volta ? `A equipe olha por volta das ${hora(volta)}, quando a cota grátis da IA voltar.` : 'A equipe foi chamada.')
 const dinheiroCheio = (n) => `R$ ${Math.round(n).toLocaleString('pt-BR')}`
 
 // Um dia passou, pelo botão ou pela rotina das 8h. A equipe só é acordada se houver algo para decidir.
@@ -110,9 +112,9 @@ export async function umDia(grupo, loja) {
   const partes = [`Dia ${r.dia} da loja. Ontem vendeu ${dinheiroCheio(r.vendido)}.`, ...r.fatos]
   if (!r.precisa) partes.push('Nada para decidir hoje, então a equipe não foi acordada.')
   else if (!r.acorda) partes.push('A equipe já foi acordada 10 vezes hoje. Para não gastar a cota grátis de IA, ela volta amanhã. Se precisar antes, escreva para a Clara.')
-  await grupo.evento(partes.join('\n'), r.acorda)
+  const volta = await grupo.evento(partes.join('\n'), r.acorda)
   await grupo.avisar({ loja: true })
-  return { texto: r.acorda ? 'O dia passou, e a equipe foi chamada.' : 'O dia passou. Nada para decidir agora.', dia: r.dia }
+  return { texto: r.acorda ? `O dia passou. ${chamada(volta)}` : 'O dia passou. Nada para decidir agora.', dia: r.dia }
 }
 
 export async function rotasDaLoja({ rota, url, request, quem, conversa, grupo, loja }) {
@@ -139,15 +141,14 @@ export async function rotasDaLoja({ rota, url, request, quem, conversa, grupo, l
   if (rota === 'POST /api/loja/compra') {
     const r = await loja.comprar(String(corpo.produto), corpo.qtd)
     if (r.erro) return json(r, 400)
-    if (r.acorda) await grupo.evento(`${r.ok} O estoque deste produto ficou baixo.`, true)
+    const volta = r.acorda && (await grupo.evento(`${r.ok} O estoque deste produto ficou baixo.`, true))
     await grupo.avisar({ loja: true })
-    return json({ texto: r.ok, chamou: r.acorda })
+    return json({ texto: r.acorda ? `Compra feita. O estoque ficou baixo. ${chamada(volta)}` : r.ok, chamou: r.acorda })
   }
   if (rota === 'POST /api/loja/dia') return json(await umDia(grupo, loja))
   if (rota === 'POST /api/loja/chamar') {
     if (!(await loja.podeAcordar())) return json({ erro: 'A equipe já foi acordada 10 vezes hoje. Escreva para a Clara se precisar.' }, 429)
-    await grupo.evento('O dono pediu uma olhada no estoque.', true)
-    return json({ texto: 'A equipe foi chamada.' })
+    return json({ texto: chamada(await grupo.evento('O dono pediu uma olhada no estoque.', true)) })
   }
   if (rota === 'POST /api/loja/recomecar') {
     await loja.recomecar()
@@ -161,6 +162,8 @@ export async function rotasDaLoja({ rota, url, request, quem, conversa, grupo, l
     return json({ ligada })
   }
   if (rota === 'POST /api/loja/medir') {
+    const volta = await grupo.cotaVolta()
+    if (volta) return json({ erro: `A cota grátis da IA acabou por agora. Faça a prova depois das ${hora(volta)}.` }, 409)
     if (!(await loja.comecarMedida())) return json({ erro: 'A prova já está em andamento.' }, 409)
     const erro = await grupo.ligar('loja.yml', { conversa: String(await grupo.rotina()), tarefa: 'prova' })
     if (erro) await loja.medida(null)

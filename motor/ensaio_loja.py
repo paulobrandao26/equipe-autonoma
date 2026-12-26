@@ -9,7 +9,7 @@ class IaDeEnsaio:
         self.pausa, self.errou = pausa, False
         self.uso = {"pedidos": 0, "entrada": 0, "saida": 0}
 
-    def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 0, esforco: str | None = None) -> dict:
+    def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 0, esforco: str | None = None, leve: bool = False) -> dict:
         time.sleep(self.pausa)
         self.uso["pedidos"] += 1
         if "tipo" in formato["properties"]:

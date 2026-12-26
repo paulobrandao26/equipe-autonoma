@@ -96,3 +96,74 @@ def test_conferencia_sem_ia(analise, compra, erro):
 def test_davi_nao_pode_esquecer_produto_com_sinal(analise):
     erros = loja.conferir_davi(analise, [{"produto": "leite", "acao": "comprar"}])
     assert any("Azeite" in e for e in erros) and any("vencer" in e for e in erros)
+
+
+class Contadora(IaDeEnsaio):
+    def __init__(self):
+        super().__init__()
+        self.errou, self.chamados = True, []
+
+    def pedir(self, agente, sistema, mensagem, *resto, **mais):
+        self.chamados.append((agente, mensagem))
+        return super().pedir(agente, sistema, mensagem, *resto, **mais)
+
+
+def test_nao_gasta_ia_com_o_que_nao_precisa(analise):
+    ia, grupo = Contadora(), GrupoFalso(analise)
+    loja.montar(loja.EquipeDaLoja(ia, grupo)).invoke({"pedido": "Rotina"})
+    assert "acucar (" not in ia.chamados[0][1] and "cafe (" in ia.chamados[0][1]  # na rotina, o Davi só lê o que tem sinal
+
+    so_parado = analise | {"produtos": [p for p in analise["produtos"] if p["sinal"] in ("bem", "parado")]}
+    ia, grupo = Contadora(), GrupoFalso(so_parado)
+    fim = loja.montar(loja.EquipeDaLoja(ia, grupo)).invoke({"pedido": "Rotina"})
+    assert [q for q, _ in ia.chamados] == ["davi"]  # sem compra, ninguém lê recado nem revisa
+    assert "nada para comprar" in fim["resumo"] and grupo.proposto[0] == []
+
+    ia, grupo = Contadora(), GrupoFalso(so_parado)
+    loja.montar(loja.EquipeDaLoja(ia, grupo)).invoke({"pedido": "Olhe tudo", "todos": True})
+    assert "acucar (" in ia.chamados[0][1]
+
+
+def test_davi_refaz_so_o_que_faltou(analise):
+    class Esquecida(Contadora):
+        def pedir(self, agente, *resto, **mais):
+            r = super().pedir(agente, *resto, **mais)
+            if agente == "davi" and len(self.chamados) == 1:
+                r["decisoes"] = [d for d in r["decisoes"] if d["produto"] != "cafe"]
+            return r
+
+    ia, grupo = Esquecida(), GrupoFalso(analise)
+    fim = loja.montar(loja.EquipeDaLoja(ia, grupo)).invoke({"pedido": "Rotina"})
+    assert ia.chamados[1][0] == "davi" and "cafe (" in ia.chamados[1][1] and "leite (" not in ia.chamados[1][1]
+    assert {"cafe", "leite"} <= {d["produto"] for d in fim["decisoes"]}
+
+
+def test_sem_cota_a_ordem_volta_para_a_fila(monkeypatch):
+    import ia as modulo_ia
+
+    feito = []
+
+    class SemCota(GrupoFalso):
+        def __init__(self, _):
+            super().__init__(None)
+
+        def ordens_com_autor(self):
+            return [("dono", loja.OLHAR_DE_NOVO)]
+
+        def mandou_parar(self):
+            return False
+
+        def analise(self, _):
+            raise modulo_ia.CotaAcabou(1_800_000_000)
+
+        def esperar_cota(self, volta, devolver=False):
+            feito.append((volta, devolver))
+
+        def dizer(self, quem, texto, **extra):
+            feito.append((quem, texto, extra))
+
+    monkeypatch.setenv("IA_CHAVE", "x")
+    monkeypatch.setattr(loja, "GrupoDaLoja", SemCota)
+    loja.cuidar(1, ensaio=False)
+    assert feito[0] == (1_800_000_000, True)
+    assert "05h00" in feito[1][1] and "opcoes" not in feito[1][2]  # diz a hora, e não oferece um botão que não funciona

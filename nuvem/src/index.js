@@ -18,11 +18,13 @@ const ERROS_POR_IP = 8 // por 15 minutos
 const ERROS_NO_TOTAL = 60
 const FOTOS_GUARDADAS = 120
 const CONVERSAS_MAXIMO = 200
+const RETOMADAS_POR_DIA = 6 // quantas vezes a equipe tenta de novo sozinha quando a cota da IA volta
 
 // Dizer os nomes antes ajuda o Whisper a escrevê-los certo.
 const VOCABULARIO = 'Mensagem do dono para a equipe de aplicativos: Marta, Bento, Lia, Téo, Íris e Raul; e para a loja: Clara, Davi e Nina. Estoque, fornecedor, publicar, não publicar, aplicativo, app, tela, botão, lista, login, API.'
 
 const json = (dados, status = 200, headers = {}) => Response.json(dados, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers } })
+const hora = (quando) => new Date(quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).replace(':', 'h')
 const bytes = (texto) => new TextEncoder().encode(texto)
 
 async function assinar(texto, segredo) {
@@ -201,6 +203,12 @@ export default {
         await grupo.ordensLidas(conversa, Number((await request.json()).ate) || 0)
         return json({ ok: true })
       }
+      if (rota === 'PUT /api/cota') {
+        const { volta, ordem } = await request.json()
+        if (!Number.isFinite(volta) || volta > Date.now() + 2 * 86_400_000) return json({ erro: 'Hora inválida.' }, 400)
+        await grupo.esperarCota(conversa, volta, ordem)
+        return json({ ok: true })
+      }
       if (rota === 'GET /api/projeto') return json(JSON.parse(await grupo.ler(`projeto:${conversa}`, '{}')))
       if (rota === 'PUT /api/projetos') {
         await grupo.juntarProjetos(await request.json())
@@ -296,10 +304,11 @@ export class Grupo extends DurableObject {
     if (!ultima) estado = 'novo'
     else if (agora.quem) estado = 'trabalhando'
     else if (this.acordando(c.id)) estado = 'acordando'
+    else if (this.cotaVolta() && this.ordens(c.id).length) estado = 'na_fila'
     else if (pergunta) estado = 'esperando'
     else if (projeto.fim === 'entregue') estado = projeto.endereco ? 'no_ar' : 'pronto'
     return {
-      id: c.id, grupo: c.grupo, nome: c.nome, estado, quem: agora.quem, fazendo: agora.fazendo ?? '', apelido: projeto.plano?.apelido ?? '',
+      id: c.id, grupo: c.grupo, nome: c.nome, estado, volta: this.cotaVolta(), quem: agora.quem, fazendo: agora.fazendo ?? '', apelido: projeto.plano?.apelido ?? '',
       ultima: ultima ? { id: ultima.id, quem: ultima.quem, texto: ultima.texto.slice(0, 120) } : null, quando: ultima?.quando ?? c.criada_em,
     }
   }
@@ -352,6 +361,7 @@ export class Grupo extends DurableObject {
     const conversa = this.rotina()
     this.anotar({ conversa, quem: 'loja', texto, tipo: acorda ? 'ordem' : 'evento' })
     if (acorda) await this.acordar(conversa)
+    return this.cotaVolta()
   }
 
   // O dono tocou em aprovar ou recusar. A resposta é direta, sem gastar IA.
@@ -364,6 +374,8 @@ export class Grupo extends DurableObject {
     if (this.grupoDa(conversa) === 'loja') this.sql("UPDATE conversas SET nome = ? WHERE id = ? AND nome = 'Nova conversa'", texto.slice(0, 48), conversa)
     const mensagem = this.anotar({ conversa, quem: 'dono', texto, tipo: 'ordem' })
     await this.acordar(conversa)
+    const volta = this.cotaVolta()
+    if (volta) this.anotar({ conversa, quem: GRUPOS[this.grupoDa(conversa)].lider, texto: `Recebi, e já está na fila. A cota grátis da IA volta por volta das ${hora(volta)}, e aí seguimos sozinhos.`, tipo: 'fala', para: 'dono' })
     return mensagem
   }
 
@@ -373,6 +385,31 @@ export class Grupo extends DurableObject {
 
   ordensLidas(conversa, ate) {
     this.gravar(`ordem_lida:${conversa}`, Math.max(ate, Number(this.ler(`ordem_lida:${conversa}`, 0))))
+  }
+
+  // ---------- cota da IA ----------
+  // Quando a cota grátis acaba, acordar a equipe só gastaria minutos do GitHub para ela parar de novo.
+  cotaVolta() {
+    const volta = Number(this.ler('cota_volta', 0))
+    return volta > Date.now() ? volta : 0
+  }
+
+  async esperarCota(conversa, volta, ordem) {
+    this.gravar('cota_volta', volta)
+    if (ordem !== null && Number.isFinite(ordem)) this.gravar(`ordem_lida:${conversa}`, Math.min(ordem, Number(this.ler(`ordem_lida:${conversa}`, 0))))
+    await this.ctx.storage.setAlarm(volta + 1000)
+  }
+
+  // A cota voltou: quem tem ordem na fila volta ao trabalho sozinho.
+  async alarm() {
+    const hoje = new Date().toISOString().slice(0, 10)
+    const { dia, vezes } = JSON.parse(this.ler('retomadas', '{}'))
+    const ja = dia === hoje ? vezes : 0
+    if (ja >= RETOMADAS_POR_DIA) return
+    const fila = this.sql('SELECT id FROM conversas').filter((c) => this.ordens(c.id).length)
+    if (!fila.length) return
+    this.gravar('retomadas', JSON.stringify({ dia: hoje, vezes: ja + 1 }))
+    for (const c of fila) await this.acordar(c.id)
   }
 
   // ---------- quem está trabalhando ----------
@@ -410,6 +447,7 @@ export class Grupo extends DurableObject {
   async acordar(conversa) {
     if (!this.env.GITHUB_REPO || !this.env.GITHUB_TOKEN) return
     if (this.situacao(conversa).quem || this.acordando(conversa)) return
+    if (this.cotaVolta()) return this.avisarConversa(conversa)
     this.gravar(`acordada_em:${conversa}`, Date.now())
     const { lider, programa } = GRUPOS[this.grupoDa(conversa)]
     const erro = await this.ligar(programa, { conversa: String(conversa) })

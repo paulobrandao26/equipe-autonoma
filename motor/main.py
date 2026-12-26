@@ -23,7 +23,7 @@ import loja  # noqa: E402
 from estante import Estante  # noqa: E402
 from grafo import PUBLICAR, Equipe, montar  # noqa: E402
 from grupo import Grupo  # noqa: E402
-from ia import Ia, IaIndisponivel  # noqa: E402
+from ia import CotaAcabou, Ia, IaIndisponivel  # noqa: E402
 from publicar import publicar  # noqa: E402
 
 
@@ -83,6 +83,11 @@ def cuidar(conversa: int, ensaio: bool) -> None:
             if estante:
                 grupo.mostrar_projetos(estante.projetos())
             grupo.trabalhando(None)
+        except CotaAcabou as erro:
+            grupo.esperar_cota(erro.volta)
+            grupo.dizer("marta", f"Tivemos de parar. {erro} Toque em Tentar de novo, e seguimos sozinhos nessa hora.", tipo="ajuda", para="dono", opcoes=["Tentar de novo", "Deixar para depois"])
+            grupo.trabalhando(None)
+            return
         except IaIndisponivel as erro:
             grupo.dizer("marta", f"Tivemos de parar. {erro}", tipo="ajuda", para="dono", opcoes=["Tentar de novo", "Deixar para depois"])
             grupo.trabalhando(None)

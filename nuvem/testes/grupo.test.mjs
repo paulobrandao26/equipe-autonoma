@@ -154,6 +154,27 @@ test('loja: o cliente compra, o dia passa, a equipe propõe e só o dono aprova'
   assert.equal((await ver()).dia, 0)
 })
 
+test('sem cota da IA a equipe não acorda, a tela diz a hora e a ordem fica na fila', async () => {
+  const lista = async () => (await pedir('GET', '/api/conversas', cookie)).json()
+  const { id } = (await lista()).find((c) => c.nome === 'Rotina da loja')
+  const ordens = async () => (await pedir('GET', `/api/ordens?conversa=${id}`, motor)).json()
+  const chamar = async () => (await (await pedir('POST', '/api/loja/chamar', { ...cookie, corpo: {} })).json()).texto
+  assert.equal(await chamar(), 'A equipe foi chamada.')
+  const [primeira] = await ordens()
+  await pedir('PUT', `/api/ordens?conversa=${id}`, { ...motor, corpo: { ate: primeira.id } })
+  const volta = Date.now() + 2500
+  assert.equal((await pedir('PUT', `/api/cota?conversa=${id}`, { ...cookie, corpo: { volta, ordem: 0 } })).status, 404)
+  assert.equal((await pedir('PUT', `/api/cota?conversa=${id}`, { ...motor, corpo: { volta: 9e15, ordem: 0 } })).status, 400)
+  assert.equal((await pedir('PUT', `/api/cota?conversa=${id}`, { ...motor, corpo: { volta, ordem: primeira.id - 1 } })).status, 200)
+  assert.equal((await ordens())[0].id, primeira.id) // o que não foi feito voltou para a fila
+  assert.match(await chamar(), /por volta das \d\dh\d\d/)
+  const fila = (await lista()).find((c) => c.id === id)
+  assert.deepEqual([fila.estado, fila.volta], ['na_fila', volta])
+  assert.equal((await pedir('POST', '/api/loja/medir', { ...cookie, corpo: {} })).status, 409)
+  await new Promise((r) => setTimeout(r, 4500))
+  assert.notEqual((await lista()).find((c) => c.id === id).estado, 'na_fila') // passou da hora: segue sozinha
+})
+
 test('trocar a senha pede o código e derruba as sessões; sair encerra a sua', async () => {
   const nova = 'd'.repeat(64)
   assert.equal((await pedir('POST', '/api/recuperar', { corpo: { chave: nova, sal: SAL, codigo: 'errado' } })).status, 401)
