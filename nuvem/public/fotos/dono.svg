@@ -3,4 +3,4 @@
   <path d="M14 96c2-22 16-32 34-32s32 10 34 32z" fill="#f7c531"/>
   <circle cx="48" cy="45" r="17" fill="#f7c531"/>
   <path d="M30 27l2-17 9 9 7-12 7 12 9-9 2 17z" fill="#fff"/>
-</svg>
+<defs><linearGradient id="brilho" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/><stop offset=".65" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".32"/></linearGradient></defs><rect x="2.500" y="2.500" width="91" height="91" rx="23.500" fill="none" stroke="url(#brilho)" stroke-width="5"/></svg>

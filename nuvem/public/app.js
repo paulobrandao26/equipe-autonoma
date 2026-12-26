@@ -362,6 +362,7 @@ function mostrarSituacao(nova = situacao) {
   else if (situacao.quem) $('situacao').textContent = `${nome(situacao.quem)} está ${situacao.fazendo}`
   else $('situacao').textContent = grupo === 'dev' ? 'Equipe esperando a sua ordem' : 'Equipe em espera'
   $('parar').hidden = !situacao.quem
+  $('agora').classList.toggle('espera', !situacao.quem && !filtro)
 }
 
 // ---------- rolagem ----------
