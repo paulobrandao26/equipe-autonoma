@@ -1,4 +1,4 @@
-# Canteiro: uma equipe de agentes que programa sozinha
+# Devs Agentes: uma equipe de agentes que programa sozinha
 
 O dono manda uma ordem num grupo de mensagens. A tech lead planeja, e back-end, front-end, QA, segurança e DevOps constroem o app, conversando no grupo. Quando algo está errado, o trabalho volta para quem errou.
 
