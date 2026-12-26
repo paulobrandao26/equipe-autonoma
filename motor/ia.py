@@ -10,6 +10,7 @@ import httpx
 
 TENTATIVAS = 8
 ESPERA_MAXIMA = 300  # segundos; acima disso é cota do dia, e outro modelo assume
+SEM_COTA = "A cota grátis da IA acabou por agora. Ela volta aos poucos: tente de novo daqui a umas 2 horas."
 PACIENCIA = 20 * 60  # quanto uma pergunta espera a vez, quando vários projetos dividem a cota por minuto
 
 
@@ -68,9 +69,10 @@ class Ia:
         teto = min(teto, self.limite_minuto - entrada - 200)
         if teto < 700:
             raise IaIndisponivel("O projeto ficou grande demais para o limite por minuto deste modelo de IA.")
-        ultimo_erro = ""
+        ultimo_erro = cota = ""
         for modelo in self.modelos:
             if modelo in self.sem_cota:
+                cota = SEM_COTA
                 continue
             tentativa, esperou = -1, 0.0
             while (tentativa := tentativa + 1) < TENTATIVAS:
@@ -96,7 +98,7 @@ class Ia:
                     espera = segundos_de_espera(r)
                     if espera > ESPERA_MAXIMA:
                         self.sem_cota.add(modelo)
-                        ultimo_erro = "a cota grátis de hoje acabou"
+                        cota = SEM_COTA
                         print(f"{modelo}: {r.text[:300]}", flush=True)
                         break
                     if espera > 5:
@@ -123,4 +125,6 @@ class Ia:
                 except (KeyError, TypeError, ValueError):
                     pass
                 ultimo_erro = "a IA respondeu fora do formato"
-        raise IaIndisponivel(f"A IA não respondeu: {ultimo_erro or 'a cota de hoje acabou em todos os modelos'}.")
+        if cota:
+            raise IaIndisponivel(cota)
+        raise IaIndisponivel(f"A IA não respondeu: {ultimo_erro}.")

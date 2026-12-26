@@ -277,8 +277,8 @@ pre { overflow: auto; padding: 1rem 1.25rem 1.5rem; font: .875rem/1.55 ui-monosp
   .apresenta { flex-wrap: wrap; }
   .apresenta .retratos img { width: 40px; height: 40px; }
   .apresenta button { width: 100%; }
-  #produto .quadro { aspect-ratio: 16 / 10; }
-  #produto .quadro img { height: 100%; width: auto; }
+  #produto .quadro { aspect-ratio: auto; height: 12.500rem; max-width: none; }
+  #produto .quadro img { width: auto; height: 11rem; }
 }
 .apresenta + .nota { margin-top: .75rem; }
 .calma { display: flex; align-items: center; gap: 1rem; }
@@ -398,5 +398,18 @@ pre { overflow: auto; padding: 1rem 1.25rem 1.5rem; font: .875rem/1.55 ui-monosp
   .g-loja #abrir-conversas { visibility: visible; }
   .g-loja #lateral header button { display: block; }
   .duas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Celulares estreitos */
+@media (max-width: 24rem) {
+  #barra { gap: 0; padding-inline: .25rem; }
+  #grupos { flex-wrap: nowrap; }
+  #barra button { padding: 0 .4375rem; font-size: .8125rem; }
+  #passar-dia { padding: 0 .75rem; font-size: .875rem; }
+  #loja > header h1 { font-size: 1rem; }
+  #dia-loja { font-size: .8125rem; }
+  .cartao { padding: .875rem .75rem; }
+  .estoque { font-size: .875rem; }
+  .estoque th, .estoque td { padding-right: .25rem; }
+  .sinal { padding-inline: .375rem; font-size: .75rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
