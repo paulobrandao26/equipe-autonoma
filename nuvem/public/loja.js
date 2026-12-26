@@ -210,7 +210,8 @@ function svg(tag, dados, ...filhos) {
 }
 
 function vendas() {
-  const L = Math.max(300, Math.min(600, $('painel').clientWidth - 64)), A = 176, ESQ = 58, BASE = A - 22
+  const cabe = $('painel').clientWidth
+  const L = Math.max(300, Math.min(600, matchMedia('(min-width: 75rem)').matches ? cabe / 2 - 70 : cabe - 64)), A = 176, ESQ = 58, BASE = A - 22
   const maior = Math.max(...loja.receitas.map((r) => r.valor))
   const passo = [100, 200, 250, 500, 1000, 2000, 2500, 5000].find((p) => maior / p <= 4) ?? 10_000
   const topo = Math.ceil(maior / passo) * passo
@@ -308,7 +309,7 @@ function historico() {
 function desenharPainel() {
   // Guarda o que estava aberto: a tela se redesenha a cada novidade.
   const abertos = [...$('painel').querySelectorAll('details')].map((d) => d.open)
-  $('painel').replaceChildren(...[decisoes(), secao('Resumo', resumo()), repor(), estoque(),
+  $('painel').replaceChildren(...[secao('Resumo', resumo()), decisoes(), repor(), estoque(),
     criar('div', { className: 'duas' }, vendas(), prazos()), criar('div', { className: 'duas' }, entregas(), recados()), prova(), historico()]
     .map((p) => (p.classList.contains('duas') && [...p.childNodes].forEach((n) => n.nodeType === 3 && n.remove()), p)))
   ;[...$('painel').querySelectorAll('details')].forEach((d, i) => { d.open = abertos[i] ?? false })

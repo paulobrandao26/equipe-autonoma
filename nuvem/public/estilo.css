@@ -247,7 +247,7 @@ pre { overflow: auto; padding: 1rem 1.25rem 1.5rem; font: .875rem/1.55 ui-monosp
 .numero { border-radius: 3px; }
 .quadros small { display: block; font-size: .8125rem; font-weight: 400; letter-spacing: 0; color: var(--lapis); }
 .cartao { padding: 1rem; background: var(--papel); border-radius: 10px; box-shadow: 0 0 0 1px var(--linha); }
-.propostas { display: grid; gap: .75rem; }
+.propostas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); align-items: start; gap: .75rem; }
 .proposta { padding: .875rem 1rem; background: var(--papel); border-radius: 10px; box-shadow: 0 0 0 1px var(--linha); }
 .balao .proposta { margin-top: .75rem; background: var(--fundo); box-shadow: none; }
 .proposta h3 { font-size: 1rem; }
