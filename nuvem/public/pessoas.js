@@ -1,12 +1,12 @@
 // Quem é quem nos dois grupos. O servidor e a tela usam este mesmo arquivo.
 // O papel de cada um não muda. O nome, o rosto e o jeito de falar (o ou a) o dono escolhe.
 export const PESSOAS = {
-  marta: { nome: 'Marta', trato: 'a', papel: 'líder', faz: 'Recebe o seu pedido, divide o trabalho e confere tudo.', grupo: 'dev' },
-  bento: { nome: 'Bento', trato: 'o', papel: 'back-end', faz: 'Faz a parte de dentro do app, que guarda e busca os dados.', grupo: 'dev' },
-  lia: { nome: 'Lia', trato: 'a', papel: 'front-end', faz: 'Faz as telas, a parte do app que você vê e toca.', grupo: 'dev' },
-  teo: { nome: 'Téo', trato: 'o', papel: 'testes', faz: 'Usa o app de verdade para achar defeitos antes de você.', grupo: 'dev' },
-  iris: { nome: 'Íris', trato: 'a', papel: 'segurança', faz: 'Procura falhas que deixariam alguém invadir ou estragar o app.', grupo: 'dev' },
-  raul: { nome: 'Raul', trato: 'o', papel: 'publicação', faz: 'Guarda o código e coloca o app no ar quando você manda.', grupo: 'dev' },
+  marta: { nome: 'Marta', trato: 'a', papel: 'Tech Lead', curto: 'Lead', faz: 'Recebe o seu pedido, divide o trabalho e confere tudo.', grupo: 'dev' },
+  bento: { nome: 'Bento', trato: 'o', papel: 'back-end', curto: 'Back', faz: 'Faz a parte de dentro do app, que guarda e busca os dados.', grupo: 'dev' },
+  lia: { nome: 'Lia', trato: 'a', papel: 'front-end', curto: 'Front', faz: 'Faz as telas, a parte do app que você vê e toca.', grupo: 'dev' },
+  teo: { nome: 'Téo', trato: 'o', papel: 'QA', faz: 'Usa o app de verdade para achar defeitos antes de você.', grupo: 'dev' },
+  iris: { nome: 'Íris', trato: 'a', papel: 'CyberSec', curto: 'Cyber', faz: 'Procura falhas que deixariam alguém invadir ou estragar o app.', grupo: 'dev' },
+  raul: { nome: 'Raul', trato: 'o', papel: 'DevOps', faz: 'Guarda o código e coloca o app no ar quando você manda.', grupo: 'dev' },
   clara: { nome: 'Clara', trato: 'a', papel: 'gerente', faz: 'Fala com você, confere a equipe e traz as propostas.', grupo: 'loja' },
   davi: { nome: 'Davi', trato: 'o', papel: 'estoque', faz: 'Vê o que vai faltar, vencer ou encalhar.', grupo: 'loja' },
   nina: { nome: 'Nina', trato: 'a', papel: 'compras', faz: 'Compara preço e prazo dos fornecedores.', grupo: 'loja' },
@@ -32,6 +32,14 @@ export function rostos(quem) {
   return [...todos.filter((r) => r.id === quem), ...galeria, ...todos.filter((r) => r.id !== quem)]
 }
 export const desenhoDe = (quem, rosto) => (quem === 'dono' ? `fotos/galeria/rei-${rosto}.svg` : /^\d/.test(rosto) ? `fotos/galeria/${rosto}.svg` : `fotos/${rosto}.svg`)
+
+// Onde começa a cabeça (cabelo, chapéu ou coroa) em cada desenho, em fração da altura. A etiqueta da função fica sempre acima disso.
+const TOPO = {
+  marta: 0.155, bento: 0.145, lia: 0.08, teo: 0.09, iris: 0.145, raul: 0.125, clara: 0.145, davi: 0.15, nina: 0.07,
+  '01': 0.195, '02': 0.185, '03': 0.18, '04': 0.215, '05': 0.135, '06': 0.195, '07': 0.24, '08': 0.24, '09': 0.195, 10: 0.24,
+  11: 0.155, 12: 0.145, 13: 0.115, 14: 0.145, 15: 0.08, 16: 0.165, 17: 0.145, 18: 0.155, 19: 0.07, 20: 0.145,
+}
+export const topoDe = (quem, rosto) => (quem === 'dono' ? 0.07 : TOPO[rosto] ?? 0.07)
 
 export const corDe = (rosto) => GALERIA[rosto]?.[2] ?? DE_FABRICA[rosto]?.[1]
 

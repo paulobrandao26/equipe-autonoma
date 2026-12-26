@@ -1,5 +1,5 @@
 import { buscarLoja, cartaoProposta, desenharFaixa, ligarLoja, temLoja } from './loja.js'
-import { conferirNome, corDe, desenhoDe, nomear, pessoa, PESSOAS, rostos } from './pessoas.js'
+import { conferirNome, corDe, topoDe, desenhoDe, nomear, pessoa, PESSOAS, rostos } from './pessoas.js'
 
 const GRUPOS = {
   dev: {
@@ -325,18 +325,25 @@ function receber(m) {
 // ---------- equipe e situação ----------
 document.querySelector('#entrada .retratos').append(...GRUPOS.dev.equipe.map(retrato))
 
-// A foto alta: a função em cima, na mesma cor do fundo do bonequinho, e o rosto embaixo.
+// A função vai em uma etiqueta no alto da foto, igual à do nome embaixo. A placa cresce conforme o cabelo, para a etiqueta nunca cobrir a cabeça.
 function placa(quem) {
-  const fundo = quem === 'dono' ? '#b3263a' : corDe(pessoa(perfis, quem).rosto)
-  const [r, g, b] = fundo.match(/\w\w/g).map((x) => parseInt(x, 16))
-  const el = criar('div', { className: `placa${r * 0.3 + g * 0.59 + b * 0.11 < 125 ? ' escura' : ''}` }, criar('small', { textContent: quem === 'dono' ? 'Dono' : maiuscula(PESSOAS[quem].papel) }), retrato(quem))
-  el.style.setProperty('--dele', fundo)
+  const { rosto } = pessoa(perfis, quem)
+  const el = criar('div', { className: 'placa' }, retrato(quem))
+  el.style.setProperty('--dele', quem === 'dono' ? '#b3263a' : corDe(rosto))
+  el.style.setProperty('--topo', topoDe(quem, rosto))
   return el
+}
+
+// Onde a função inteira não cabe, aparece a abreviação.
+function etiqueta(quem) {
+  if (quem === 'dono') return criar('small', { textContent: 'Dono' })
+  const { papel, curto = papel } = PESSOAS[quem]
+  return criar('small', { title: maiuscula(papel) }, criar('b', { className: 'inteira', textContent: maiuscula(papel) }), criar('b', { className: 'curta', textContent: maiuscula(curto) }))
 }
 
 function montarEquipe() {
   $('equipe').replaceChildren(...['dono', ...GRUPOS[grupo].equipe].map((quem) => {
-    const botao = criar('button', { onclick: () => (filtro === quem ? filtrar(quem) : abrirFicha(quem)) }, placa(quem), criar('span', { textContent: quem === 'dono' ? 'Você' : nome(quem).split(' ')[0] }))
+    const botao = criar('button', { onclick: () => (filtro === quem ? filtrar(quem) : abrirFicha(quem)) }, etiqueta(quem), placa(quem), criar('span', { textContent: quem === 'dono' ? 'Você' : nome(quem).split(' ')[0] }))
     botao.dataset.quem = quem
     botao.setAttribute('aria-pressed', String(quem === filtro))
     return botao
