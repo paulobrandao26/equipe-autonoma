@@ -31,4 +31,4 @@ jobs:
           sleep 5
           curl -fsS "$GRUPO_URL/api/acesso" | sed 's/"sal":"[^"]*"/"sal":"..."/'
           test "$(curl -s -o /dev/null -w '%{http_code}' "$GRUPO_URL/api/mensagens")" = 401
-          curl -fsS "$GRUPO_URL/app.webmanifest" | grep -o 'icone[a-z0-9.-]*' | while read i; do curl -fsS -o /dev/null -w "$i %{http_code} %{content_type}\n" "$GRUPO_URL/$i"; done
+          curl -fsS "$GRUPO_URL/app.webmanifest" | grep -o 'icone[a-z0-9.-]*' | while read i; do curl -fsS --retry 6 --retry-delay 5 --retry-all-errors -o /dev/null -w "$i %{http_code} %{content_type}\n" "$GRUPO_URL/$i"; done
