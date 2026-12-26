@@ -1,4 +1,4 @@
-import { buscarLoja, cartaoProposta, ligarLoja, temLoja } from './loja.js'
+import { buscarLoja, cartaoProposta, desenharFaixa, ligarLoja, temLoja } from './loja.js'
 
 const EQUIPE = {
   marta: ['Marta', 'tech lead'],
@@ -56,10 +56,10 @@ const retrato = (quem) => criar('img', { src: `fotos/${quem}.svg`, alt: '', widt
 const nome = (quem) => (quem === 'dono' ? dono : quem === 'loja' ? 'Loja' : EQUIPE[quem]?.[0] ?? quem)
 
 export async function pedir(caminho, opcoes) {
-  const r = await fetch(caminho, opcoes)
+  const r = await fetch(caminho, opcoes).catch(() => { throw new Error('Sem internet agora. Confira a conexão e tente de novo.') })
   const dados = await r.json().catch(() => ({}))
   if (r.status === 401 && $('entrada').hidden) mostrarEntrada()
-  if (!r.ok) throw new Error(dados.erro ?? 'Sem conexão com o grupo.')
+  if (!r.ok) throw new Error(dados.erro ?? 'O servidor não respondeu direito. Tente de novo em um minuto.')
   return dados
 }
 // Quase tudo é da conversa aberta; o número dela vai no endereço.
@@ -68,13 +68,31 @@ export const enviar = (caminho, corpo) =>
   pedir(caminho, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
 
 let apagarAviso
-export function avisar(texto) {
+export function avisar(texto, botao, acao) {
   const el = $('aviso')
   clearTimeout(apagarAviso)
   el.hidePopover()
-  el.textContent = texto
+  el.replaceChildren(criar('p', { textContent: texto }), ...(botao ? [criar('button', { textContent: botao, onclick: () => { el.hidePopover(); acao() } })] : []))
   el.showPopover() // fica por cima até das janelas abertas
-  apagarAviso = setTimeout(() => el.hidePopover(), 5000)
+  apagarAviso = setTimeout(() => el.hidePopover(), botao ? 9000 : 5000)
+}
+
+export function confirmar(titulo, texto, sim, nao, acao, perigo = false) {
+  $('titulo-confirmar').textContent = titulo
+  $('texto-confirmar').textContent = texto
+  $('confirmar-sim').textContent = sim
+  $('confirmar-sim').classList.toggle('perigo', perigo)
+  $('confirmar-nao').textContent = nao
+  $('confirmar-sim').onclick = (e) => { $('confirmar').close(); acao(e) }
+  $('confirmar').showModal()
+}
+$('confirmar-nao').addEventListener('click', () => $('confirmar').close())
+// Tocar fora da janela também fecha.
+for (const janela of document.querySelectorAll('dialog')) {
+  janela.addEventListener('click', (e) => {
+    const c = janela.getBoundingClientRect()
+    if (e.target === janela && (e.clientY < c.top || e.clientY > c.bottom || e.clientX < c.left || e.clientX > c.right)) janela.close()
+  })
 }
 
 // ---------- entrada ----------
@@ -112,6 +130,7 @@ function mudarModo(novo) {
 }
 
 async function mostrarEntrada() {
+  $('abrindo').hidden = true
   $('grupo').hidden = true
   $('entrada').hidden = false
   mudarModo(acesso.temConta === false ? 'cadastrar' : 'entrar')
@@ -130,6 +149,7 @@ $('entrada').addEventListener('submit', async (evento) => {
   evento.preventDefault()
   $('erro-entrada').textContent = ''
   $('acao').disabled = true
+  $('acao').textContent = modo === 'entrar' ? 'Entrando' : 'Guardando'
   try {
     const { senha, ...dados } = Object.fromEntries(new FormData($('entrada')))
     if (modo === 'entrar') acesso = await pedir('/api/acesso') // o sal muda quando a senha é trocada
@@ -146,15 +166,16 @@ $('entrada').addEventListener('submit', async (evento) => {
   } catch (erro) {
     $('erro-entrada').textContent = erro.message
   } finally {
+    $('acao').textContent = TEXTOS[modo][1]
     $('acao').disabled = false
   }
 })
 $('trocar').addEventListener('click', () => mudarModo(modo === 'entrar' ? 'recuperar' : 'entrar'))
 $('mostrar-senha').addEventListener('change', (e) => { $('entrada').elements.senha.type = e.target.checked ? 'text' : 'password' })
-$('sair').addEventListener('click', async () => {
+$('sair').addEventListener('click', () => confirmar('Sair neste aparelho?', 'Para voltar, você vai precisar da senha. A equipe continua trabalhando.', 'Sair', 'Ficar', async () => {
   await enviar('/api/sair', {}).catch(() => {})
   location.reload()
-})
+}))
 
 // ---------- mensagens ----------
 function selo(m) {
@@ -351,7 +372,13 @@ $('conversa').addEventListener('scroll', () => {
   if (colado) $('descer').hidden = true
 })
 function descer() {
-  $('conversa').scrollTop = $('conversa').scrollHeight
+  const c = $('conversa'), ultima = $('mensagens').lastElementChild
+  c.scrollTop = c.scrollHeight
+  // Mensagem mais alta que a tela: mostra desde o começo, para ler antes de decidir.
+  if (ultima?.offsetHeight > c.clientHeight && ultima.classList.contains('ajuda')) {
+    ultima.scrollIntoView({ block: 'start' })
+    colado = true
+  }
   $('descer').hidden = true
 }
 $('descer').addEventListener('click', descer)
@@ -486,7 +513,10 @@ function mostrarLateral(sim) {
   $('grupo').classList.toggle('lateral-aberta', sim)
   desenharConversas()
 }
-$('abrir-conversas').addEventListener('click', () => mostrarLateral(true))
+$('abrir-conversas').addEventListener('click', () => {
+  mostrarLateral(true)
+  history.pushState({ vista, lateral: true }, '')
+})
 $('fechar-conversas').addEventListener('click', () => trocarConversa(atual))
 
 const rascunhos = new Map()
@@ -499,6 +529,7 @@ function osso(largura) {
 async function trocarConversa(id) {
   if (gravador) return // o áudio é da conversa em que começou
   mostrarLateral(false)
+  if (history.state?.lateral) history.back()
   if (id !== atual) {
     rascunhos.set(atual, $('texto').value)
     guardadas.set(atual, new Map(mensagens))
@@ -539,14 +570,37 @@ function vestir() {
   document.title = grupo === 'dev' ? 'Devs Agentes' : 'Estoque e compras, Devs Agentes'
 }
 
+// O botão de voltar do celular volta uma tela, em vez de fechar o aplicativo.
+history.replaceState(null, '')
+addEventListener('popstate', ({ state }) => {
+  if (!state?.lateral && lateralAberta()) mostrarLateral(false)
+  if (grupo === 'loja' && (state?.vista ?? 'vitrine') !== vista) mostrarVista(state?.vista ?? 'vitrine')
+})
+
 const larga = matchMedia('(min-width: 75rem)')
 export function trocarVista(nova) {
+  const antes = vista
+  mostrarVista(nova)
+  if (vista === antes) return
+  if (vista === 'vitrine' && history.state?.vista) history.back()
+  else if (vista !== 'vitrine') history[history.state?.vista ? 'replaceState' : 'pushState']({ vista }, '')
+}
+function mostrarVista(nova) {
+  $('aviso').hidePopover()
   vista = larga.matches && nova === 'equipe' ? 'vitrine' : nova // na tela larga a equipe já está ao lado
   vestir()
   $('loja').scrollTop = 0
   if (vista === 'equipe') descer()
 }
 larga.addEventListener('change', () => trocarVista(vista))
+
+// O que a equipe da loja está fazendo agora, para a vitrine contar.
+export const naLoja = () => [...conversas.values()].find((c) => c.grupo === 'loja' && ['trabalhando', 'acordando'].includes(c.estado))
+export async function verEquipe(id) {
+  trocarVista('equipe')
+  if (id && id !== atual) await trocarConversa(id)
+  descer()
+}
 
 // Arremesso: no celular, um movimento rápido para o lado troca de aba, e a tela segue com inércia. Os botões continuam valendo.
 let dedo = null
@@ -609,6 +663,10 @@ $('abrir-projetos').addEventListener('click', async () => {
   }
 })
 $('fechar-projetos').addEventListener('click', () => $('projetos').close())
+$('pedir-projeto').addEventListener('click', () => {
+  $('projetos').close()
+  $('nova-conversa').click()
+})
 
 // ---------- ao vivo ----------
 async function atualizar() {
@@ -645,6 +703,7 @@ function ligar() {
     if (novidade.conversa) {
       conversas.set(novidade.conversa.id, novidade.conversa)
       desenharConversas()
+      if (temLoja()) desenharFaixa()
     }
   }
   este.onclose = () => {
@@ -682,6 +741,7 @@ async function abrir() {
     return
   }
   $('entrada').hidden = true
+  $('abrindo').hidden = true
   $('grupo').hidden = false
   desenharConversas()
   descer()

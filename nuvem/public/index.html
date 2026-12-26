@@ -12,6 +12,7 @@
 <script src="app.js" type="module"></script>
 </head>
 <body>
+<p id="abrindo" role="status">Abrindo</p>
 <form id="entrada" hidden>
   <div class="retratos" aria-hidden="true"></div>
   <h1 id="titulo-entrada">Entre para falar com a equipe</h1>
@@ -39,13 +40,13 @@
   </header>
   <nav id="abas" aria-label="Partes da loja">
     <button data-vista="vitrine">Vitrine</button>
-    <button data-vista="painel">Painel<i id="a-decidir" hidden></i></button>
+    <button data-vista="painel">Painel<span id="a-decidir" hidden></span></button>
     <button data-vista="equipe">Equipe</button>
   </nav>
   <section id="loja" aria-label="Loja">
     <header>
       <div><h1 id="nome-loja"></h1><p id="dia-loja"></p></div>
-      <button id="passar-dia" class="forte">Passar um dia</button>
+      <button id="passar-dia">Avançar um dia</button>
     </header>
     <div id="vitrine"></div>
     <div id="painel"></div>
@@ -71,7 +72,7 @@
   </form>
   </div>
 </div>
-<p id="aviso" role="status" popover="manual"></p>
+<div id="aviso" role="status" popover="manual"></div>
 
 <dialog id="arquivo" class="painel" aria-labelledby="nome-arquivo">
   <header><h2 id="nome-arquivo"></h2><button id="fechar">Fechar</button></header>
@@ -80,12 +81,13 @@
 <dialog id="projetos" class="painel" aria-labelledby="titulo-projetos">
   <header><h2 id="titulo-projetos">Projetos feitos</h2><button id="fechar-projetos">Fechar</button></header>
   <ul id="lista-projetos" tabindex="-1"></ul>
+  <footer><button id="pedir-projeto" class="forte">Pedir um app novo</button></footer>
 </dialog>
 <dialog id="produto" class="painel" aria-labelledby="nome-produto"></dialog>
 <dialog id="confirmar" class="painel pequeno" aria-labelledby="titulo-confirmar">
-  <h2 id="titulo-confirmar">Recomeçar a loja?</h2>
-  <p>Estoque, pedidos e números voltam ao dia 0. As conversas e as provas ficam guardadas.</p>
-  <div class="acoes"><button id="sim-recomecar" class="forte perigo">Recomeçar</button><button id="nao-recomecar">Deixar como está</button></div>
+  <h2 id="titulo-confirmar"></h2>
+  <p id="texto-confirmar"></p>
+  <div class="acoes"><button id="confirmar-sim" class="forte"></button><button id="confirmar-nao"></button></div>
 </dialog>
 </body>
 </html>
