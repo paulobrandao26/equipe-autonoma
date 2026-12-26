@@ -1,0 +1,281 @@
+const EQUIPE = {
+  marta: ['Marta', 'tech lead'],
+  bento: ['Bento', 'back-end'],
+  lia: ['Lia', 'front-end'],
+  teo: ['Téo', 'QA'],
+  iris: ['Íris', 'segurança'],
+  raul: ['Raul', 'DevOps'],
+}
+const EXEMPLOS = ['Quero uma lista de compras para usar no mercado', 'Quero um app para anotar meus gastos do mês']
+const VOLTA = 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3'
+const CERTO = 'm5 12.500 4.500 4.500L19 7.500'
+
+const $ = (id) => document.getElementById(id)
+const mensagens = new Map()
+let filtro = null
+let situacao = { quem: null }
+let ws
+let espera = 1000
+
+function criar(tag, dados = {}, ...filhos) {
+  const el = Object.assign(document.createElement(tag), dados)
+  el.append(...filhos.filter(Boolean))
+  return el
+}
+
+function desenho(caminho) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS(svg.namespaceURI, 'path')
+  path.setAttribute('d', caminho)
+  svg.append(path)
+  return svg
+}
+
+const retrato = (quem) => criar('img', { src: `fotos/${quem}.svg`, alt: '', width: 46, height: 46 })
+const nome = (quem) => (quem === 'dono' ? 'você' : EQUIPE[quem]?.[0] ?? quem)
+
+async function pedir(caminho, opcoes) {
+  const r = await fetch(caminho, opcoes)
+  const dados = await r.json().catch(() => ({}))
+  if (r.status === 401 && caminho !== '/api/entrar') mostrarEntrada()
+  if (!r.ok) throw new Error(dados.erro ?? 'Sem conexão com o grupo.')
+  return dados
+}
+const enviar = (caminho, corpo) =>
+  pedir(caminho, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+
+// ---------- entrada ----------
+function mostrarEntrada() {
+  $('grupo').hidden = true
+  $('entrada').hidden = false
+  $('codigo').focus()
+}
+
+$('entrada').addEventListener('submit', async (evento) => {
+  evento.preventDefault()
+  $('erro-entrada').textContent = ''
+  try {
+    await enviar('/api/entrar', { codigo: $('codigo').value })
+    $('codigo').value = ''
+    abrir()
+  } catch (erro) {
+    $('erro-entrada').textContent = erro.message
+  }
+})
+
+// ---------- mensagens ----------
+function selo(m) {
+  if (m.tipo === 'devolvido') {
+    const vez = m.extra.vez > 1 ? `, ${m.extra.vez}ª vez` : ''
+    const texto = m.para === m.quem ? `Vai refazer${vez}` : `Voltou para ${nome(m.para)}${vez}`
+    return criar('p', { className: 'selo' }, desenho(VOLTA), texto)
+  }
+  if (m.tipo === 'aprovado') return criar('p', { className: 'selo' }, desenho(CERTO), 'Aprovado')
+}
+
+function endereco(texto) {
+  try {
+    const url = new URL(texto)
+    return url.protocol === 'https:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+function anexos({ extra, tipo }) {
+  const partes = []
+  if (extra.plano?.criterios?.length) {
+    partes.push(criar('details', {}, criar('summary', { textContent: `Ver o plano de ${extra.plano.nome}` }),
+      criar('ul', {}, ...extra.plano.criterios.map((c) => criar('li', { textContent: c })))))
+  }
+  if (extra.correcoes?.length) {
+    partes.push(criar('details', {}, criar('summary', { textContent: 'Ver o que corrigir' }),
+      criar('ul', {}, ...extra.correcoes.map((c) => criar('li', { textContent: c })))))
+  }
+  if (extra.itens?.length) {
+    const nomes = { falhou: 'Falhou', pendente: 'Pendente', passou: 'Passou', nao_se_aplica: 'Não se aplica' }
+    const total = (s) => extra.itens.filter((i) => i.situacao === s).length
+    const resumo = Object.keys(nomes).filter(total).map((s) => `${nomes[s]}: ${total(s)}`).join(', ')
+    const ordem = Object.keys(nomes).flatMap((s) => extra.itens.filter((i) => i.situacao === s))
+    partes.push(criar('p', { textContent: resumo }), criar('details', {}, criar('summary', { textContent: `Ver os ${extra.itens.length} itens` }),
+      criar('ul', { className: 'itens' }, ...ordem.map((i) =>
+        criar('li', { className: i.situacao }, criar('b', { textContent: `${nomes[i.situacao]}. ` }), `${i.numero}. ${i.item} ${i.prova}`)))))
+  }
+  if (extra.arquivos?.length) {
+    partes.push(criar('div', { className: 'arquivos' }, ...extra.arquivos.map((a) =>
+      criar('button', { textContent: a, title: `Abrir ${a}`, onclick: () => abrirArquivo(a) }))))
+  }
+  if (extra.foto) {
+    const foto = criar('img', { className: 'foto', src: `/api/fotos/${Number(extra.foto)}`, alt: 'Foto da tela do app', loading: 'lazy' })
+    foto.onerror = () => foto.remove()
+    foto.onload = () => colado && descer()
+    partes.push(foto)
+  }
+  const link = tipo === 'entrega' && endereco(extra.endereco)
+  if (link) partes.push(criar('a', { className: 'abrir', href: link, target: '_blank', rel: 'noopener', textContent: 'Abrir o app' }))
+  return partes
+}
+
+function linha(m, anterior) {
+  const hora = new Date(m.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  const relogio = criar('time', { className: 'hora', textContent: hora, dateTime: new Date(m.quando).toISOString() })
+  if (m.quem === 'dono') return criar('li', { className: 'dono' }, criar('div', { className: 'balao' }, m.texto, relogio))
+  const [quem, papel] = EQUIPE[m.quem]
+  const seguida = anterior?.quem === m.quem ? ' seguida' : ''
+  const cabeca = criar('p', { className: 'quem' }, criar('b', { textContent: quem }), `, ${papel}`)
+  return criar('li', { className: `fala ${m.tipo}${seguida}` }, retrato(m.quem),
+    criar('div', { className: 'balao' }, cabeca, selo(m), criar('p', { textContent: m.texto }), ...anexos(m), relogio))
+}
+
+function desenharTudo() {
+  const lista = $('mensagens')
+  const visiveis = [...mensagens.values()].filter((m) => !filtro || m.quem === filtro || m.para === filtro)
+  lista.replaceChildren()
+  let dia
+  visiveis.forEach((m, i) => {
+    const hoje = new Date(m.quando).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })
+    if (hoje !== dia) lista.append(criar('li', { className: 'dia', textContent: hoje }))
+    lista.append(linha(m, hoje === dia ? visiveis[i - 1] : null))
+    dia = hoje
+  })
+  if (!mensagens.size) {
+    lista.append(criar('li', { className: 'vazia' }, 'Diga o que você quer que a equipe construa. A Marta divide o trabalho.',
+      ...EXEMPLOS.map((e) => criar('button', { textContent: e, onclick: () => { $('texto').value = e; $('texto').focus() } }))))
+  } else if (!visiveis.length) {
+    lista.append(criar('li', { className: 'vazia', textContent: `${nome(filtro)} ainda não falou no grupo.` }))
+  }
+}
+
+function receber(m) {
+  if (mensagens.has(m.id)) return
+  const estavaColado = colado
+  mensagens.set(m.id, m)
+  desenharTudo()
+  if (estavaColado || m.quem === 'dono') descer()
+  else $('descer').hidden = false
+}
+
+// ---------- equipe e situação ----------
+for (const quem of Object.keys(EQUIPE)) {
+  const botao = criar('button', { onclick: () => filtrar(quem) }, retrato(quem), criar('span', { textContent: EQUIPE[quem][0] }))
+  botao.dataset.quem = quem
+  botao.setAttribute('aria-pressed', 'false')
+  $('equipe').append(botao)
+  document.querySelector('.retratos').append(retrato(quem))
+}
+
+function filtrar(quem) {
+  filtro = filtro === quem ? null : quem
+  for (const b of $('equipe').children) b.setAttribute('aria-pressed', String(b.dataset.quem === filtro))
+  desenharTudo()
+  descer()
+  mostrarSituacao()
+}
+
+function mostrarSituacao(nova = situacao) {
+  situacao = nova
+  for (const b of $('equipe').children) {
+    if (b.dataset.quem === situacao.quem) b.setAttribute('aria-current', 'true')
+    else b.removeAttribute('aria-current')
+  }
+  if (filtro) $('situacao').textContent = `Só as conversas de ${nome(filtro)}, ${EQUIPE[filtro][1]}. Toque de novo para ver todas.`
+  else if (situacao.quem) $('situacao').textContent = `${nome(situacao.quem)} está ${situacao.fazendo}`
+  else $('situacao').textContent = 'Equipe esperando a sua ordem'
+}
+
+// ---------- rolagem ----------
+let colado = true
+$('conversa').addEventListener('scroll', () => {
+  const c = $('conversa')
+  colado = c.scrollHeight - c.scrollTop - c.clientHeight < 80
+  if (colado) $('descer').hidden = true
+})
+function descer() {
+  $('conversa').scrollTop = $('conversa').scrollHeight
+  $('descer').hidden = true
+}
+$('descer').addEventListener('click', descer)
+
+// ---------- escrever ----------
+$('escrever').addEventListener('submit', async (evento) => {
+  evento.preventDefault()
+  const texto = $('texto').value.trim()
+  if (!texto) return
+  $('texto').value = ''
+  try {
+    receber(await enviar('/api/mensagens', { texto }))
+  } catch (erro) {
+    $('texto').value = texto
+    $('situacao').textContent = `A ordem não foi enviada. ${erro.message}`
+  }
+})
+$('texto').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) {
+    e.preventDefault()
+    $('escrever').requestSubmit()
+  }
+})
+
+// ---------- código ----------
+async function abrirArquivo(arquivo) {
+  $('nome-arquivo').textContent = arquivo
+  const codigo = $('arquivo').querySelector('code')
+  codigo.textContent = 'Abrindo'
+  $('arquivo').showModal()
+  try {
+    codigo.textContent = (await pedir(`/api/arquivos/${arquivo}`)).texto
+  } catch (erro) {
+    codigo.textContent = erro.message
+  }
+}
+$('fechar').addEventListener('click', () => $('arquivo').close())
+
+// ---------- ao vivo ----------
+async function atualizar() {
+  const { mensagens: novas, situacao: agora } = await pedir(`/api/mensagens?depois=${Math.max(0, ...mensagens.keys())}`)
+  novas.forEach((m) => mensagens.set(m.id, m))
+  desenharTudo()
+  mostrarSituacao(agora)
+  if (novas.length) descer()
+}
+
+function ligar() {
+  ws?.close()
+  const este = (ws = new WebSocket(`${location.origin.replace('http', 'ws')}/ws`))
+  este.onopen = () => { espera = 1000; atualizar().catch(() => {}) } // pega o que chegou enquanto estava fora
+  este.onmessage = ({ data }) => {
+    if (data === 'oi') return
+    const novidade = JSON.parse(data)
+    if (novidade.mensagem) receber(novidade.mensagem)
+    if (novidade.situacao) mostrarSituacao(novidade.situacao)
+  }
+  este.onclose = () => {
+    if (este !== ws || $('grupo').hidden) return
+    $('situacao').textContent = 'Sem conexão. Tentando de novo.'
+    setTimeout(() => este === ws && ligar(), espera)
+    espera = Math.min(espera * 2, 30_000)
+  }
+}
+setInterval(() => ws?.readyState === 1 && ws.send('oi'), 30_000)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !$('grupo').hidden && ws?.readyState !== 1) ligar()
+})
+
+async function abrir() {
+  try {
+    await atualizar()
+  } catch (erro) {
+    if ($('entrada').hidden) {
+      mostrarEntrada()
+      $('erro-entrada').textContent = erro.message
+    }
+    return
+  }
+  $('entrada').hidden = true
+  $('grupo').hidden = false
+  descer()
+  ligar()
+}
+abrir()

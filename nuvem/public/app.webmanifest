@@ -1,0 +1,14 @@
+{
+  "name": "Canteiro",
+  "short_name": "Canteiro",
+  "description": "O grupo da sua equipe de agentes",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#dde6f0",
+  "theme_color": "#14213d",
+  "icons": [
+    { "src": "icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

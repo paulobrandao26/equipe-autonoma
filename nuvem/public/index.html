@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Canteiro</title>
+<meta name="theme-color" content="#14213d">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icone-192.png">
+<link rel="stylesheet" href="estilo.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<form id="entrada" hidden>
+  <div class="retratos" aria-hidden="true"></div>
+  <h1>Sua equipe está esperando a ordem</h1>
+  <label for="codigo">Código do dono</label>
+  <input id="codigo" type="password" autocomplete="current-password" required>
+  <button>Entrar</button>
+  <p id="erro-entrada" role="alert"></p>
+</form>
+
+<div id="grupo" hidden>
+  <header>
+    <nav id="equipe" aria-label="Filtrar por pessoa"></nav>
+    <p id="situacao" role="status"></p>
+  </header>
+  <main id="conversa" tabindex="-1"><ol id="mensagens" role="log"></ol></main>
+  <button id="descer" hidden>Ver as novas</button>
+  <form id="escrever">
+    <label for="texto" class="so-leitor">Ordem para a tech lead</label>
+    <textarea id="texto" rows="1" maxlength="2000" placeholder="Mande uma ordem para a Marta"></textarea>
+    <button aria-label="Enviar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.500 11 12 4.500l6.500 6.500"/></svg></button>
+  </form>
+</div>
+
+<dialog id="arquivo" aria-labelledby="nome-arquivo">
+  <header><h2 id="nome-arquivo"></h2><button id="fechar">Fechar</button></header>
+  <pre tabindex="0"><code></code></pre>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,59 @@
+"""Ligação com o aplicativo do grupo, que fica na nuvem."""
+
+import os
+import re
+
+import httpx
+
+PARAR = re.compile(r"^\s*(pare|parar|para tudo|stop)\s*[.!]*\s*$", re.I)
+
+
+class Grupo:
+    def __init__(self, cliente: httpx.Client | None = None):
+        self.cliente = cliente or httpx.Client(
+            base_url=os.getenv("GRUPO_URL", "http://127.0.0.1:8787"),
+            headers={"Authorization": f"Bearer {os.environ['TOKEN_MOTOR']}"},
+            timeout=30,
+            transport=httpx.HTTPTransport(retries=3),
+        )
+        self.ultima_ordem = 0
+        self.parou = False
+
+    def _enviar(self, metodo: str, caminho: str, **dados) -> httpx.Response:
+        r = self.cliente.request(metodo, caminho, **dados)
+        r.raise_for_status()
+        return r
+
+    def dizer(self, quem: str, texto: str, tipo: str = "fala", para: str | None = None, **extra) -> None:
+        self._enviar("POST", "/api/mensagens", json={"quem": quem, "texto": texto.strip()[:2000] or "Terminei.", "tipo": tipo, "para": para, "extra": extra})
+
+    def trabalhando(self, quem: str | None, fazendo: str = "") -> None:
+        """Também serve de sinal de vida: sem ele a nuvem acha que a equipe parou."""
+        self._enviar("PUT", "/api/situacao", json={"quem": quem, "fazendo": fazendo})
+
+    def foto(self, jpeg: bytes) -> int:
+        return self._enviar("POST", "/api/fotos", content=jpeg, headers={"Content-Type": "image/jpeg"}).json()["id"]
+
+    def ordens_novas(self) -> list[str]:
+        ordens = self._enviar("GET", "/api/ordens").json()
+        if ordens:
+            self.ultima_ordem = ordens[-1]["id"]
+            # "Lida" só depois de guardada aqui: se o motor cair no meio, a ordem não se perde.
+            self._enviar("PUT", "/api/ordens", json={"ate": self.ultima_ordem})
+        if any(PARAR.match(o["texto"]) for o in ordens):
+            self.parou = True
+        return [o["texto"] for o in ordens if not PARAR.match(o["texto"])]
+
+    def mandou_parar(self) -> bool:
+        """Olha entre um passo e outro, para "pare" valer antes de qualquer publicação."""
+        ordens = self._enviar("GET", "/api/ordens").json()
+        if any(o["id"] > self.ultima_ordem and PARAR.match(o["texto"]) for o in ordens):
+            self.ordens_novas()
+        parou, self.parou = self.parou, False
+        return parou
+
+    def projeto(self) -> dict:
+        return self._enviar("GET", "/api/projeto").json()
+
+    def guardar_projeto(self, projeto: dict) -> None:
+        self._enviar("PUT", "/api/projeto", json=projeto)

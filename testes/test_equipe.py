@@ -1,0 +1,322 @@
+import json
+import os
+import sys
+from pathlib import Path
+
+import httpx
+import pytest
+from dotenv import dotenv_values
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "motor"))
+
+# O navegador do .env (no Windows, o Edge). O resto do .env fica de fora: teste não usa chave.
+os.environ.setdefault("NAVEGADOR", dotenv_values(Path(__file__).parent.parent / ".env").get("NAVEGADOR") or "")
+
+import agentes as a  # noqa: E402
+import ensaio  # noqa: E402
+import ia as modulo_ia  # noqa: E402
+from grupo import Grupo  # noqa: E402
+from grafo import Equipe, montar  # noqa: E402
+from oficina import Oficina, conferir, tem_docker  # noqa: E402
+
+API_BOA = ensaio.BACKS[-1][0]
+APP = {"api.js": API_BOA, "index.html": ensaio.HTML, "estilo.css": ensaio.CSS, "tela.js": ensaio.FRONTS[-1][0], "api.teste.mjs": ensaio.TESTES}
+
+
+class GrupoFalso:
+    def __init__(self, ordens=()):
+        self.falas, self.fotos, self.ordens = [], [], list(ordens)
+
+    def dizer(self, quem, texto, tipo="fala", para=None, **extra):
+        self.falas.append((quem, tipo, para, texto))
+
+    def trabalhando(self, *_): ...
+
+    def foto(self, jpeg):
+        self.fotos.append(jpeg)
+        return len(self.fotos)
+
+    def ordens_novas(self):
+        agora, self.ordens = self.ordens[:1], self.ordens[1:]
+        return [o for o in agora if o]
+
+
+@pytest.fixture(autouse=True)
+def publica_sozinha(monkeypatch):
+    monkeypatch.setenv("PUBLICAR_SOZINHO", "1")
+
+
+def rodar(ia, ordens=()):
+    grupo = GrupoFalso(ordens)
+    publicados = []
+
+    def publicar(apelido, nome, arquivos):
+        publicados.append(arquivos)
+        return "https://exemplo.workers.dev", "No ar."
+
+    fim = montar(Equipe(ia, grupo, publicar)).invoke({"pedidos": ["Quero uma lista"], "plano": {}, "arquivos": {}}, {"recursion_limit": 80})
+    return fim, grupo, publicados
+
+
+def test_do_pedido_a_entrega_com_as_voltas():
+    fim, grupo, publicados = rodar(ensaio.IaDeEnsaio())
+    voltas = [(de, para) for de, tipo, para, _ in grupo.falas if tipo == "devolvido"]
+    assert voltas == [("marta", "bento"), ("marta", "lia"), ("teo", "bento"), ("iris", "bento")]
+    assert fim["fim"] == "entregue"
+    assert len(publicados) == 1 and publicados[0]["api.js"] == API_BOA
+    assert grupo.fotos[0][:2] == b"\xff\xd8"  # JPEG de verdade
+    assert grupo.falas[-1][:3] == ("marta", "entrega", "dono")
+
+
+def test_para_e_pergunta_ao_dono_quando_nao_acerta():
+    class Teimosa(ensaio.IaDeEnsaio):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+            if formato is a.REVISAO:
+                return {"aprovado": False, "correcoes": ["Falta a rota DELETE."], "mensagem": "Ainda falta."}
+            return super().pedir(agente, sistema, mensagem, formato, teto)
+
+    fim, grupo, publicados = rodar(Teimosa())
+    assert fim["fim"] == "ajuda" and not publicados
+    assert grupo.falas[-1][1:3] == ("ajuda", "dono")
+
+
+def test_ordem_no_meio_chega_a_tech_lead():
+    vistas = []
+
+    class Atenta(ensaio.IaDeEnsaio):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+            if "acabou de falar" in mensagem:
+                vistas.append(mensagem)
+            return super().pedir(agente, sistema, mensagem, formato, teto)
+
+    fim, _, _ = rodar(Atenta(), ordens=["Quero fundo azul"])
+    assert "Quero fundo azul" in vistas[0] and "Quero fundo azul" in fim["pedidos"]
+
+
+@pytest.mark.parametrize("nome,trecho", [
+    ("api.js", "import fs from 'node:fs'"), ("api.js", "const x = process.env"), ("api.js", "eval('1')"),
+    ("api.js", "fetch('https://x.com')"), ("api.js", "sql(`SELECT ${corpo.id}`)"), ("api.js", "sql('SELECT ' + corpo.id)"),
+    ("api.js", "[].constructor.constructor('x')()"), ("api.js", "const k = 'gsk_abcdefghijklmnop1234'"),
+    ("tela.js", "lista.innerHTML = nome"), ("index.html", "<script>alert(1)</script>"), ("index.html", '<img src="https://x.com/a.png">'),
+    ("api.teste.mjs", "import { exec } from 'node:child_process'"),
+])  # fmt: skip
+def test_regras_recusam_codigo_perigoso(nome, trecho):
+    assert conferir(nome, APP[nome]) == []
+    assert conferir(nome, APP[nome] + "\n" + trecho)
+
+
+def test_agente_nao_escreve_fora_do_projeto():
+    assert conferir("../.env", "x")
+    with Oficina({"../fora.txt": "x"}) as o:
+        assert not (o.pasta.parent / "fora.txt").exists()
+
+
+def test_codigo_isolado_nao_le_arquivos_nem_chaves(tmp_path, monkeypatch):
+    segredo = tmp_path / "segredo.txt"
+    segredo.write_text("nao-pode-ler")
+    monkeypatch.setenv("IA_CHAVE", "chave-secreta")
+    espiao = f"""import fs from 'node:fs'
+import cp from 'node:child_process'
+for (const f of [() => fs.readFileSync({json.dumps(str(segredo))}, 'utf8'), () => process.env.IA_CHAVE ?? 'sem chave',
+  () => cp.execSync('echo rodou').toString(), () => fs.writeFileSync('novo.txt', 'x') ?? 'gravou']) {{
+  try {{ console.log(f()) }} catch (e) {{ console.log('negado') }}
+}}"""
+    with Oficina({"api.teste.mjs": espiao}) as o:
+        _, saida = o.testar()
+    ler, chave, comando, gravar = saida.split("\n")[:4]
+    assert (ler, chave, gravar) == ("negado", "sem chave", "negado")
+    assert comando == "negado" or tem_docker()  # dentro do Docker, o comando roda preso lá
+
+
+def test_pare_vale_entre_dois_passos():
+    fila = [{"id": 1, "texto": "Quero uma lista"}]
+
+    def nuvem(pedido):
+        if pedido.method == "PUT":
+            ate = json.loads(pedido.content)["ate"]
+            fila[:] = [o for o in fila if o["id"] > ate]
+        return httpx.Response(200, json=list(fila))
+
+    grupo = Grupo(httpx.Client(base_url="http://grupo", transport=httpx.MockTransport(nuvem)))
+    assert grupo.ordens_novas() == ["Quero uma lista"]
+    assert not grupo.mandou_parar()
+    fila.append({"id": 2, "texto": "Pare!"})
+    assert grupo.mandou_parar() and not grupo.mandou_parar() and fila == []
+
+
+def test_navegador_acusa_tela_que_nao_funciona():
+    quebrado = {**APP, "tela.js": APP["tela.js"].replace("'/api/itens', 'POST'", "'/api/item', 'POST'")}
+    with Oficina(quebrado) as o:
+        problemas, foto = o.usar_no_navegador(ensaio.ROTEIRO)
+    assert "Arroz" in problemas[0] and foto
+
+
+def ia_com(respostas, monkeypatch):
+    monkeypatch.setenv("IA_CHAVE", "x")
+    monkeypatch.setattr(modulo_ia.time, "sleep", lambda s: None)
+    pedidos = []
+
+    def responder(pedido):
+        pedidos.append(json.loads(pedido.content))
+        return respostas.pop(0)
+
+    return modulo_ia.Ia(cliente=httpx.Client(transport=httpx.MockTransport(responder))), pedidos
+
+
+def fala(texto):
+    return httpx.Response(200, json={"choices": [{"message": {"content": texto}}]})
+
+
+def test_ia_espera_o_limite_e_troca_de_modelo_quando_a_cota_acaba(monkeypatch):
+    formato = modulo_ia.objeto(mensagem=modulo_ia.TEXTO)
+    ia, pedidos = ia_com([
+        httpx.Response(429, headers={"retry-after": "7"}), fala("isto não é json"),
+        httpx.Response(429, text="Please try again in 2h3m1.5s."), fala('{"mensagem": "oi"}'),
+    ], monkeypatch)  # fmt: skip
+    assert ia.pedir("marta", "s", "m", formato) == {"mensagem": "oi"}
+    assert [p["model"] for p in pedidos] == ["openai/gpt-oss-120b"] * 3 + ["openai/gpt-oss-20b"]
+
+
+def test_chave_errada_para_na_hora(monkeypatch):
+    ia, pedidos = ia_com([httpx.Response(401)], monkeypatch)
+    with pytest.raises(modulo_ia.IaIndisponivel):
+        ia.pedir("marta", "s", "m", modulo_ia.objeto(mensagem=modulo_ia.TEXTO))
+    assert len(pedidos) == 1
+
+
+def test_iris_responde_todos_os_itens_do_dono_e_gera_o_relatorio(tmp_path, monkeypatch):
+    class Distraida(ensaio.IaDeEnsaio):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+            r = super().pedir(agente, sistema, mensagem, formato, teto)
+            if formato is a.SEGURANCA:
+                r["itens"] = [i for i in r["itens"] if i["numero"] not in (12, 24)] + [{"numero": 99, "situacao": "falhou", "quem": "bento", "prova": "x"}]
+            return r
+
+    itens = "\n".join(f"{n}. Item {n}." for n in range(1, 29))
+    (tmp_path / "seguranca.md").write_text(f"# Lista\n\n{itens}\n", encoding="utf-8")
+    monkeypatch.setattr(a, "DOCUMENTOS", tmp_path)
+    assert len(a.itens_de_seguranca()) == 28
+    fim, grupo, _ = rodar(Distraida())
+    relatorio = fim["arquivos"]["relatorio.md"]
+    assert "## Riscos pendentes, com o dono (2)" in relatorio and "## Passou (26)" in relatorio
+    assert "## Falhas encontradas e corrigidas (1)\n\n- 6. Item 6." in relatorio
+
+
+def test_documento_do_dono_chega_ao_agente_certo(tmp_path, monkeypatch):
+    monkeypatch.setattr(a, "DOCUMENTOS", tmp_path)
+    (tmp_path / "todos.md").write_text("# Todos\n<!-- nota -->\nUse português.", encoding="utf-8")
+    (tmp_path / "back-end.md").write_text("- Datas em ISO.", encoding="utf-8")
+    assert "Use português." in a.documentos("lia") and "ISO" not in a.documentos("lia") and "nota" not in a.documentos("lia")
+    assert "ISO" in a.documentos("bento")
+
+
+def test_marta_desempata_quando_o_teste_cobra_o_que_o_plano_nao_diz():
+    """O que travou o primeiro teste de verdade: a culpa ia sempre para o back-end, com testes novos a cada volta."""
+    exagero = """test('id que não é número', async () => {
+  const { chamar } = await novaApi()
+  assert.equal((await chamar('DELETE', '/api/itens/abc')).status, 400)
+})"""
+    juizes, escritas = [], []
+
+    class Disputa(ensaio.IaDeEnsaio):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+            r = super().pedir(agente, sistema, mensagem, formato, teto)
+            if formato is a.BACK:
+                r["api_js"] = API_BOA
+            if formato is a.TESTES:
+                escritas.append(1)
+                r["testes"] += exagero if len(escritas) == 1 else ""
+            if formato is a.CULPA:
+                juizes.append(agente)
+                assert "chamada: DELETE /api/itens/abc null => 404" in mensagem
+                return {"quem": "bento" if agente == "teo" else "teo", "correcao": "Tire o teste de id abc.", "mensagem": "Decidido."}
+            return r
+
+    fim, _, _ = rodar(Disputa())
+    assert juizes == ["teo", "marta"] and len(escritas) == 2 and fim["fim"] == "entregue"
+
+
+def test_rota_que_recusa_o_exemplo_do_plano_volta_antes_do_qa():
+    from grafo import conferir_rotas
+
+    assert conferir_rotas(ensaio.PLANO, APP) == []
+    recusa = {**APP, "api.js": API_BOA.replace("if (!nome)", "if (nome)")}
+    assert "POST /api/itens" in conferir_rotas(ensaio.PLANO, recusa)[0]
+
+
+def test_data_valida_passa_no_fuso_do_brasil(monkeypatch):
+    monkeypatch.setenv("TZ", "America/Fortaleza")
+    fuso = "import test from 'node:test'\nimport assert from 'node:assert/strict'\ntest('dia', () => assert.equal(new Date('2026-12-26').getDate(), 26))"
+    with Oficina({"api.teste.mjs": fuso}) as o:
+        assert o.testar()[0]
+
+
+def test_ia_aguenta_queda_curta_da_internet(monkeypatch):
+    monkeypatch.setenv("IA_CHAVE", "x")
+    monkeypatch.setattr(modulo_ia.time, "sleep", lambda s: None)
+    vezes = []
+
+    def responder(pedido):
+        vezes.append(1)
+        if len(vezes) < 5:
+            raise httpx.ConnectError("caiu")
+        return fala('{"mensagem": "voltei"}')
+
+    ia = modulo_ia.Ia(cliente=httpx.Client(transport=httpx.MockTransport(responder)))
+    assert ia.pedir("marta", "s", "m", modulo_ia.objeto(mensagem=modulo_ia.TEXTO)) == {"mensagem": "voltei"}
+
+
+def test_navegador_acusa_caixa_que_nao_desmarca():
+    """O defeito que o QA deixou passar na primeira entrega de verdade."""
+    presa = {**APP, "tela.js": APP["tela.js"].replace("comprado: caixa.checked", "comprado: true")}
+    with Oficina(presa) as o:
+        problemas, _ = o.usar_no_navegador(ensaio.ROTEIRO)
+    assert "#item-1 desmarcado" in problemas[0]
+
+
+def test_so_publica_quando_o_dono_manda(monkeypatch):
+    from main import atender
+
+    monkeypatch.delenv("PUBLICAR_SOZINHO")
+    fim, grupo, publicados = rodar(ensaio.IaDeEnsaio())
+    assert fim["fim"] == "entregue" and not publicados
+    assert "escreva: publicar" in grupo.falas[-1][3]
+
+    grupo.projeto = lambda: fim
+    guardados = []
+    grupo.guardar_projeto = guardados.append
+    equipe = Equipe(None, grupo, lambda *_: ("https://exemplo.workers.dev", "No ar."))
+    atender(None, equipe, grupo, ["Publicar!"])
+    assert guardados[0]["endereco"] == "https://exemplo.workers.dev" and grupo.falas[-1][1] == "entrega"
+
+
+def test_colocar_na_nuvem_guarda_os_segredos_cifrados(tmp_path, monkeypatch):
+    from base64 import b64encode, b64decode
+
+    from nacl.public import PrivateKey, SealedBox
+
+    sys.path.insert(0, str(Path(__file__).parent.parent))
+    import colocar_na_nuvem as nuvem
+
+    chave, recebidos = PrivateKey.generate(), {}
+
+    def github(pedido):
+        if pedido.url.path.endswith("public-key"):
+            return httpx.Response(200, json={"key": b64encode(bytes(chave.public_key)).decode(), "key_id": "1"})
+        if pedido.method == "PATCH":
+            return httpx.Response(404)
+        recebidos[pedido.url.path] = json.loads(pedido.content)
+        return httpx.Response(201)
+
+    gh = nuvem.GitHub("t", httpx.Client(base_url="https://api.github.com", transport=httpx.MockTransport(github)))
+    gh.guardar_segredos("eu/equipe", {"IA_CHAVE": "valor"})
+    gh.guardar_variavel("eu/equipe", "GRUPO_URL", "https://x")
+    cifrado = recebidos["/repos/eu/equipe/actions/secrets/IA_CHAVE"]["encrypted_value"]
+    assert SealedBox(chave).decrypt(b64decode(cifrado)) == b"valor"
+    assert recebidos["/repos/eu/equipe/actions/variables"] == {"name": "GRUPO_URL", "value": "https://x"}
+
+    monkeypatch.setattr(nuvem, "RAIZ", tmp_path)
+    (tmp_path / ".env").write_text("# A=1\nIA_CHAVE=a=b\n", encoding="utf-8")
+    nuvem.guardar("IA_CHAVE", "c")
+    nuvem.guardar("NOVA", "d")
+    assert nuvem.ler_env() == {"IA_CHAVE": "c", "NOVA": "d"}

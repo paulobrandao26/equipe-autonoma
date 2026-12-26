@@ -1,0 +1,35 @@
+# A máquina onde os agentes trabalham. O grupo a liga quando o dono manda uma ordem.
+name: Equipe trabalhando
+on:
+  workflow_dispatch:
+concurrency:
+  group: equipe
+permissions:
+  contents: read
+jobs:
+  equipe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: pip install -q -r requirements.txt
+      - run: docker pull -q node:24-alpine
+      - run: python motor/main.py --uma-vez
+        env:
+          EXIGIR_DOCKER: "1"
+          NAVEGADOR: chrome
+          GRUPO_URL: ${{ vars.GRUPO_URL }}
+          TOKEN_MOTOR: ${{ secrets.TOKEN_MOTOR }}
+          IA_CHAVE: ${{ secrets.IA_CHAVE }}
+          PUBLICAR_SOZINHO: ${{ vars.PUBLICAR_SOZINHO }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
