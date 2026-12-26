@@ -47,6 +47,7 @@ let perfis = {}
 export const retrato = (quem) => criar('img', { src: desenhoDe(quem, pessoa(perfis, quem).rosto), alt: '', width: 46, height: 46 })
 export const nome = (quem) => (quem === 'dono' ? dono : quem === 'loja' ? 'Loja' : PESSOAS[quem] ? pessoa(perfis, quem).nome : quem)
 export const comNomes = (texto) => nomear(perfis, texto)
+const maiuscula = (texto) => texto[0].toUpperCase() + texto.slice(1)
 // O rosto nas mensagens é um botão: tocar nele abre a ficha da pessoa.
 const rostoTocavel = (quem) => criar('button', { className: 'rosto', ariaLabel: `Mudar o nome ou o bonequinho de ${nome(quem)}`, onclick: () => abrirFicha(quem) }, retrato(quem))
 
@@ -324,9 +325,18 @@ function receber(m) {
 // ---------- equipe e situação ----------
 document.querySelector('#entrada .retratos').append(...GRUPOS.dev.equipe.map(retrato))
 
+// A foto alta: a função em cima, na mesma cor do fundo do bonequinho, e o rosto embaixo.
+function placa(quem) {
+  const fundo = quem === 'dono' ? '#b3263a' : corDe(pessoa(perfis, quem).rosto)
+  const [r, g, b] = fundo.match(/\w\w/g).map((x) => parseInt(x, 16))
+  const el = criar('div', { className: `placa${r * 0.3 + g * 0.59 + b * 0.11 < 125 ? ' escura' : ''}` }, criar('small', { textContent: quem === 'dono' ? 'Dono' : maiuscula(PESSOAS[quem].papel) }), retrato(quem))
+  el.style.setProperty('--dele', fundo)
+  return el
+}
+
 function montarEquipe() {
   $('equipe').replaceChildren(...['dono', ...GRUPOS[grupo].equipe].map((quem) => {
-    const botao = criar('button', { onclick: () => (filtro === quem ? filtrar(quem) : abrirFicha(quem)) }, retrato(quem), criar('span', { textContent: quem === 'dono' ? 'Você' : nome(quem).split(' ')[0] }))
+    const botao = criar('button', { onclick: () => (filtro === quem ? filtrar(quem) : abrirFicha(quem)) }, placa(quem), criar('span', { textContent: quem === 'dono' ? 'Você' : nome(quem).split(' ')[0] }))
     botao.dataset.quem = quem
     botao.setAttribute('aria-pressed', String(quem === filtro))
     return botao
@@ -375,7 +385,7 @@ function abrirFicha(quem) {
   const eu = quem === 'dono', agora = { ...pessoa(perfis, quem), nome: nome(quem) }
   ficha = { quem, mexeuNoTrato: false }
   $('titulo-ficha').textContent = eu ? 'A sua ficha' : `Ficha de ${agora.nome}`
-  $('papel-ficha').textContent = eu ? 'Dono. A coroa é só sua.' : `${agora.papel[0].toUpperCase()}${agora.papel.slice(1)}. A função continua a mesma.`
+  $('papel-ficha').textContent = eu ? 'Dono. A coroa é só sua.' : `${maiuscula(agora.papel)}. ${agora.faz}`
   $('so-dele').hidden = eu || !GRUPOS[grupo].equipe.includes(quem)
   $('so-dele').textContent = `Ver só as conversas de ${agora.nome}`
   $('trato').hidden = eu

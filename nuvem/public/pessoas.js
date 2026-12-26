@@ -1,15 +1,15 @@
 // Quem é quem nos dois grupos. O servidor e a tela usam este mesmo arquivo.
 // O papel de cada um não muda. O nome, o rosto e o jeito de falar (o ou a) o dono escolhe.
 export const PESSOAS = {
-  marta: { nome: 'Marta', trato: 'a', papel: 'tech lead', grupo: 'dev' },
-  bento: { nome: 'Bento', trato: 'o', papel: 'back-end', grupo: 'dev' },
-  lia: { nome: 'Lia', trato: 'a', papel: 'front-end', grupo: 'dev' },
-  teo: { nome: 'Téo', trato: 'o', papel: 'QA', grupo: 'dev' },
-  iris: { nome: 'Íris', trato: 'a', papel: 'segurança', grupo: 'dev' },
-  raul: { nome: 'Raul', trato: 'o', papel: 'DevOps', grupo: 'dev' },
-  clara: { nome: 'Clara', trato: 'a', papel: 'gerente', grupo: 'loja' },
-  davi: { nome: 'Davi', trato: 'o', papel: 'estoque', grupo: 'loja' },
-  nina: { nome: 'Nina', trato: 'a', papel: 'compras', grupo: 'loja' },
+  marta: { nome: 'Marta', trato: 'a', papel: 'líder', faz: 'Recebe o seu pedido, divide o trabalho e confere tudo.', grupo: 'dev' },
+  bento: { nome: 'Bento', trato: 'o', papel: 'back-end', faz: 'Faz a parte de dentro do app, que guarda e busca os dados.', grupo: 'dev' },
+  lia: { nome: 'Lia', trato: 'a', papel: 'front-end', faz: 'Faz as telas, a parte do app que você vê e toca.', grupo: 'dev' },
+  teo: { nome: 'Téo', trato: 'o', papel: 'testes', faz: 'Usa o app de verdade para achar defeitos antes de você.', grupo: 'dev' },
+  iris: { nome: 'Íris', trato: 'a', papel: 'segurança', faz: 'Procura falhas que deixariam alguém invadir ou estragar o app.', grupo: 'dev' },
+  raul: { nome: 'Raul', trato: 'o', papel: 'publicação', faz: 'Guarda o código e coloca o app no ar quando você manda.', grupo: 'dev' },
+  clara: { nome: 'Clara', trato: 'a', papel: 'gerente', faz: 'Fala com você, confere a equipe e traz as propostas.', grupo: 'loja' },
+  davi: { nome: 'Davi', trato: 'o', papel: 'estoque', faz: 'Vê o que vai faltar, vencer ou encalhar.', grupo: 'loja' },
+  nina: { nome: 'Nina', trato: 'a', papel: 'compras', faz: 'Compara preço e prazo dos fornecedores.', grupo: 'loja' },
 }
 export const ROSTO_DO_DONO = '01'
 
