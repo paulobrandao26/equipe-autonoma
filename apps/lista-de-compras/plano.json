@@ -1,0 +1,53 @@
+{
+  "plano": {
+    "novo": true,
+    "nome": "lista de compras",
+    "apelido": "lista-de-compras",
+    "resumo": "Aplicativo simples para gerenciar itens de compra com add, marcar, desmarcar e apagar.",
+    "tabelas": [
+      "CREATE TABLE IF NOT EXISTS itens (id INTEGER PRIMARY KEY AUTOINCREMENT, descricao TEXT NOT NULL, concluido INTEGER NOT NULL DEFAULT 0, criado_em TEXT NOT NULL)"
+    ],
+    "rotas": [
+      {
+        "metodo": "GET",
+        "caminho": "/api/itens",
+        "exemplo_corpo": "",
+        "sucesso": 200,
+        "devolve": "[{\"id\":1,\"descricao\":\"Leite\",\"concluido\":0,\"criado_em\":\"2026-12-26\"}]"
+      },
+      {
+        "metodo": "POST",
+        "caminho": "/api/itens",
+        "exemplo_corpo": "{\"descricao\":\"Pão\",\"concluido\":0,\"criado_em\":\"2026-12-26\"}",
+        "sucesso": 201,
+        "devolve": "{\"id\":2,\"descricao\":\"Pão\",\"concluido\":0,\"criado_em\":\"2026-12-26\"}"
+      },
+      {
+        "metodo": "PUT",
+        "caminho": "/api/itens/:id",
+        "exemplo_corpo": "{\"concluido\":1}",
+        "sucesso": 200,
+        "devolve": "{\"id\":2,\"descricao\":\"Pão\",\"concluido\":1,\"criado_em\":\"2026-12-26\"}"
+      },
+      {
+        "metodo": "DELETE",
+        "caminho": "/api/itens/:id",
+        "exemplo_corpo": "",
+        "sucesso": 204,
+        "devolve": ""
+      }
+    ],
+    "criterios": [
+      "Adicionar um novo item à lista",
+      "Marcar um item como concluído",
+      "Desmarcar um item (concluído = false)",
+      "Apagar um item da lista"
+    ],
+    "tarefa_back": "Implementar api.js com criarTabelas(sql) usando a definição acima e as quatro rotas conforme especificação, tratamento de erros 400/404, uso de sql(...).",
+    "tarefa_front": "Criar index.html com campo de texto e botão para adicionar, lista exibindo itens com checkbox para marcar/desmarcar e botão excluir; usar fetch para chamar as rotas.",
+    "mensagem": "Definições confirmadas, backend e frontend alinhados; prossigo com a implementação."
+  },
+  "pedidos": [
+    "marta?"
+  ]
+}
