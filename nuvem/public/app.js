@@ -85,7 +85,19 @@ function endereco(texto) {
   }
 }
 
-function anexos({ extra, tipo }) {
+// Perguntas com poucas respostas viram botões. Depois do toque, fica marcado o que o dono escolheu.
+function opcoes(m) {
+  if (!m.extra.opcoes?.length) return null
+  const depois = [...mensagens.values()].filter((o) => o.id > m.id)
+  const escolhida = [...depois.filter((o) => o.quem === 'dono'), ...enviando].find((o) => m.extra.opcoes.includes(o.texto))?.texto
+  const passou = depois.some((o) => o.tipo === 'plano' || o.extra.opcoes?.length)
+  if (escolhida) return criar('p', { className: 'escolhida' }, desenho(CERTO), `Você escolheu: ${escolhida}`)
+  if (passou) return null
+  return criar('div', { className: 'opcoes' }, ...m.extra.opcoes.map((o) => criar('button', { textContent: o, onclick: () => mandar(o) })))
+}
+
+function anexos(m) {
+  const { extra, tipo } = m
   const partes = []
   if (extra.plano?.criterios?.length) {
     partes.push(criar('details', {}, criar('summary', { textContent: `Ver o plano de ${extra.plano.nome}` }),
@@ -116,6 +128,7 @@ function anexos({ extra, tipo }) {
   }
   const link = tipo === 'entrega' && endereco(extra.endereco)
   if (link) partes.push(criar('a', { className: 'abrir', href: link, target: '_blank', rel: 'noopener', textContent: 'Abrir o app' }))
+  partes.push(opcoes(m))
   return partes
 }
 
@@ -148,7 +161,7 @@ function linha(m, anterior) {
   const seguida = anterior?.quem === m.quem && anterior.para === m.para ? ' seguida' : ''
   const cabeca = criar('p', { className: 'quem' }, criar('b', { textContent: quem }), `, ${papel}`)
   return criar('li', { className: `fala ${m.tipo}${seguida}`, id: `m${m.id}` }, retrato(m.quem),
-    criar('div', { className: 'balao' }, cabeca, seguida ? null : citacao(m), selo(m), criar('p', { textContent: m.texto }), ...anexos(m), relogio))
+    criar('div', { className: 'balao' }, cabeca, seguida ? null : citacao(m), selo(m), criar('p', { textContent: m.texto }), ...anexos(m).filter(Boolean), relogio))
 }
 
 function desenharTudo() {
@@ -210,6 +223,7 @@ function mostrarSituacao(nova = situacao) {
   if (filtro) $('situacao').textContent = `Só as conversas de ${nome(filtro)}, ${EQUIPE[filtro][1]}. Toque de novo para ver todas.`
   else if (situacao.quem) $('situacao').textContent = `${nome(situacao.quem)} está ${situacao.fazendo}`
   else $('situacao').textContent = 'Equipe esperando a sua ordem'
+  $('parar').hidden = !situacao.quem
 }
 
 // ---------- rolagem ----------
@@ -226,11 +240,16 @@ function descer() {
 $('descer').addEventListener('click', descer)
 
 // ---------- escrever ----------
-$('escrever').addEventListener('submit', async (evento) => {
+$('escrever').addEventListener('submit', (evento) => {
   evento.preventDefault()
   const texto = $('texto').value.trim()
   if (!texto) return
   $('texto').value = ''
+  mandar(texto)
+})
+$('parar').addEventListener('click', () => mandar('Parar'))
+
+async function mandar(texto) {
   if (filtro) filtrar(filtro) // volta para a conversa toda, senão a ordem some da tela
   const pendente = { texto }
   enviando.add(pendente)
@@ -244,12 +263,60 @@ $('escrever').addEventListener('submit', async (evento) => {
     $('texto').value = texto
     $('situacao').textContent = `A ordem não foi enviada. ${erro.message}`
   }
-})
+}
 $('texto').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) {
     e.preventDefault()
     $('escrever').requestSubmit()
   }
+})
+
+// ---------- áudio ----------
+const MAXIMO = 60 // segundos
+let gravador
+
+$('microfone').addEventListener('click', async () => {
+  if (gravador) return gravador.stop()
+  let som
+  try {
+    som = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true } })
+  } catch {
+    $('situacao').textContent = 'Libere o microfone para este site nas permissões do navegador.'
+    return
+  }
+  const pedacos = []
+  let segundos = 0
+  gravador = new MediaRecorder(som, { audioBitsPerSecond: 64_000 })
+  gravador.ondataavailable = ({ data }) => pedacos.push(data)
+  const contar = () => { $('situacao').textContent = `Gravando ${segundos} s. Toque no microfone para terminar.` }
+  const relogio = setInterval(() => (++segundos >= MAXIMO ? gravador?.stop() : contar()), 1000)
+  gravador.onstop = async () => {
+    clearInterval(relogio)
+    som.getTracks().forEach((t) => t.stop())
+    gravador = null
+    $('microfone').setAttribute('aria-pressed', 'false')
+    $('microfone').disabled = true
+    $('situacao').textContent = 'Escrevendo o que você falou'
+    try {
+      const { texto } = await pedir('/api/audio', { method: 'POST', body: await emBase64(new Blob(pedacos)) })
+      if (texto) $('texto').value = `${$('texto').value} ${texto}`.trim()
+      $('situacao').textContent = texto ? 'Confira o texto e toque na seta para enviar.' : 'Não ouvi nada. Tente de novo, mais perto do microfone.'
+      $('texto').focus()
+    } catch (erro) {
+      $('situacao').textContent = erro.message
+    }
+    $('microfone').disabled = false
+  }
+  gravador.start()
+  $('microfone').setAttribute('aria-pressed', 'true')
+  contar()
+})
+
+const emBase64 = (blob) => new Promise((certo, falhou) => {
+  const leitor = new FileReader()
+  leitor.onload = () => certo(leitor.result.split(',')[1] ?? '')
+  leitor.onerror = falhou
+  leitor.readAsDataURL(blob)
 })
 
 // ---------- código ----------
@@ -266,6 +333,28 @@ async function abrirArquivo(arquivo) {
 }
 $('fechar').addEventListener('click', () => $('arquivo').close())
 
+// ---------- projetos ----------
+function cartao(p) {
+  const link = (url, texto) => endereco(url) && criar('a', { href: endereco(url), target: '_blank', rel: 'noopener', textContent: texto })
+  const dia = p.criado_em && new Date(p.criado_em).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
+  return criar('li', {}, criar('h3', { textContent: p.nome }), criar('p', { textContent: p.resumo }),
+    criar('p', { className: 'estado', textContent: [dia, p.endereco ? 'no ar' : 'ainda não publicado'].filter(Boolean).join(', ') }),
+    criar('div', { className: 'links' }, link(p.endereco, 'Abrir o app'), link(p.codigo, 'Ver o código')))
+}
+$('abrir-projetos').addEventListener('click', async () => {
+  const lista = $('lista-projetos')
+  lista.replaceChildren(criar('li', { textContent: 'Abrindo' }))
+  $('projetos').showModal()
+  try {
+    const projetos = await pedir('/api/projetos')
+    lista.replaceChildren(...projetos.map(cartao))
+    if (!projetos.length) lista.append(criar('li', { textContent: 'Nenhum app pronto ainda. Peça o primeiro para a Marta.' }))
+  } catch (erro) {
+    lista.replaceChildren(criar('li', { textContent: erro.message }))
+  }
+})
+$('fechar-projetos').addEventListener('click', () => $('projetos').close())
+
 // ---------- ao vivo ----------
 async function atualizar() {
   const { mensagens: novas, situacao: agora } = await pedir(`/api/mensagens?depois=${Math.max(0, ...mensagens.keys())}`)
@@ -275,10 +364,18 @@ async function atualizar() {
   if (novas.length) descer()
 }
 
+// Uma atualização do grupo derruba a ligação. Ao voltar, a página se recarrega se o programa mudou.
+let versao
+async function conferirVersao() {
+  const etag = (await fetch('app.js', { method: 'HEAD', cache: 'no-cache' })).headers.get('ETag')
+  if (versao && etag && etag !== versao && !gravador && !$('texto').value && !enviando.size) location.reload()
+  versao ??= etag
+}
+
 function ligar() {
   ws?.close()
   const este = (ws = new WebSocket(`${location.origin.replace('http', 'ws')}/ws`))
-  este.onopen = () => { espera = 1000; atualizar().catch(() => {}) } // pega o que chegou enquanto estava fora
+  este.onopen = () => { espera = 1000; atualizar().catch(() => {}); conferirVersao().catch(() => {}) } // pega o que chegou enquanto estava fora
   este.onmessage = ({ data }) => {
     if (data === 'oi') return
     const novidade = JSON.parse(data)

@@ -35,6 +35,10 @@ h1 { font-size: 2.25rem; line-height: 1.05; font-weight: 800; letter-spacing: -.
 /* Grupo */
 #grupo { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; position: relative; }
 #grupo > header { background: var(--tinta); color: #fff; padding: max(.75rem, env(safe-area-inset-top)) 0 .75rem; }
+#topo { display: flex; justify-content: space-between; align-items: center; max-width: 44rem; margin: 0 auto .5rem; padding: 0 1rem; }
+#topo b { font-size: 1.125rem; font-weight: 800; letter-spacing: -.02em; }
+#topo button { min-height: 40px; padding: 0 1rem; border-radius: 99px; background: rgb(255 255 255 / .16); font-size: .9375rem; font-weight: 650; }
+#topo button:focus-visible { outline-color: var(--capacete); }
 #equipe { display: grid; grid-template-columns: repeat(6, 1fr); max-width: 44rem; margin: auto; padding: 0 .5rem; }
 #equipe button { padding: .25rem 0; display: grid; justify-items: center; gap: .25rem; font-size: .8125rem; line-height: 1.2; color: #c3cde0; border-radius: 10px; }
 #equipe button:focus-visible { outline-color: var(--capacete); }
@@ -88,6 +92,11 @@ h1 { font-size: 2.25rem; line-height: 1.05; font-weight: 800; letter-spacing: -.
 .arquivos { display: flex; flex-wrap: wrap; gap: .375rem; margin-top: .5rem; }
 .arquivos button, .abrir { min-height: 44px; padding: .5rem .875rem; border-radius: 10px; background: var(--neblina); font-weight: 600; }
 .abrir { display: inline-flex; align-items: center; margin-top: .625rem; background: var(--tinta); color: #fff; text-decoration: none; }
+.opcoes { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .625rem; }
+.opcoes button { min-height: 44px; padding: .5rem 1.125rem; border-radius: 12px; border: 2px solid var(--tinta); background: var(--papel); font-weight: 700; }
+.opcoes button:first-child { background: var(--capacete); }
+.escolhida { display: flex; align-items: center; gap: .375rem; margin-top: .5rem; font-weight: 650; font-size: .9375rem; }
+.escolhida svg { width: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.500; }
 .balao details { margin-top: .375rem; }
 .balao summary { cursor: pointer; font-weight: 600; padding: .375rem 0; }
 .foto { display: block; width: min(100%, 14rem); max-height: 26rem; object-fit: cover; object-position: top; margin-top: .625rem; border-radius: 10px; }
@@ -96,19 +105,31 @@ h1 { font-size: 2.25rem; line-height: 1.05; font-weight: 800; letter-spacing: -.
 #escrever { display: flex; align-items: flex-end; gap: .5rem; width: 100%; max-width: 44rem; margin: auto; padding: .5rem .75rem max(.75rem, env(safe-area-inset-bottom)); }
 #escrever textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 9rem; padding: .8125rem 1rem; border: 2px solid var(--tinta); border-radius: 16px; background: var(--papel); resize: none; field-sizing: content; }
 #escrever textarea::placeholder { color: var(--lapis); opacity: 1; }
+#parar { display: block; min-height: 36px; margin: .375rem auto 0; padding: 0 1rem; border-radius: 99px; background: rgb(255 255 255 / .16); color: #fff; font-size: .875rem; font-weight: 650; }
 #escrever button { flex: none; width: 52px; height: 52px; border-radius: 16px; background: var(--capacete); display: grid; place-items: center; }
+#escrever #microfone { background: var(--papel); border: 2px solid var(--tinta); }
+#escrever #microfone[aria-pressed="true"] { background: var(--voltou); border-color: var(--voltou); color: #fff; }
+#microfone:disabled { opacity: .5; }
 #escrever svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2.750; stroke-linecap: round; stroke-linejoin: round; }
 
-#arquivo { width: min(60rem, 100%); max-width: none; height: min(48rem, 92dvh); max-height: none; margin: auto auto 0; padding: 0; border: 0; border-radius: 20px 20px 0 0; background: var(--papel); color: inherit; }
-#arquivo[open] { display: grid; grid-template-rows: auto 1fr; }
-#arquivo::backdrop { background: rgb(20 33 61 / .6); }
-#arquivo header { display: flex; justify-content: space-between; align-items: center; padding: .75rem 1rem .75rem 1.25rem; }
-#arquivo h2 { font-size: 1.125rem; font-weight: 750; }
-#arquivo header button { min-height: 44px; padding: 0 1rem; border-radius: 10px; background: var(--neblina); font-weight: 650; }
+.painel { width: min(60rem, 100%); max-width: none; height: min(48rem, 92dvh); max-height: none; margin: auto auto 0; padding: 0; border: 0; border-radius: 20px 20px 0 0; background: var(--papel); color: inherit; }
+.painel[open] { display: grid; grid-template-rows: auto 1fr; }
+.painel::backdrop { background: rgb(20 33 61 / .6); }
+.painel header { display: flex; justify-content: space-between; align-items: center; padding: .75rem 1rem .75rem 1.25rem; }
+.painel h2 { font-size: 1.125rem; font-weight: 750; }
+.painel header button { min-height: 44px; padding: 0 1rem; border-radius: 10px; background: var(--neblina); font-weight: 650; }
 pre { overflow: auto; padding: .5rem 1.25rem 1.5rem; font: .875rem/1.55 ui-monospace, Consolas, monospace; tab-size: 2; }
 
+#lista-projetos { list-style: none; overflow-y: auto; padding: 0 1.25rem 1.5rem; }
+#lista-projetos li { padding: 1rem 0; border-top: 1px solid var(--neblina); }
+#lista-projetos h3 { font-size: 1.0625rem; font-weight: 750; }
+#lista-projetos .estado { margin-top: .25rem; font-size: .875rem; color: var(--lapis); }
+.links { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .625rem; }
+.links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 1rem; border-radius: 10px; background: var(--neblina); color: var(--tinta); font-weight: 650; text-decoration: none; }
+.links a:first-child:not(:only-child) { background: var(--tinta); color: #fff; }
+
 @media (min-width: 48rem) {
-  #arquivo { margin: auto; border-radius: 20px; }
+  .painel { margin: auto; border-radius: 20px; }
   #equipe img { width: 56px; height: 56px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }

@@ -13,6 +13,7 @@ from estante import Estante
 from oficina import TELAS, Oficina, conferir
 
 PUBLICAR = re.compile(r"^\s*(pode\s+)?(publicar|publica|publique)\s*[.!]*\s*$", re.I)
+AGORA_NAO = re.compile(r"^\s*(não publicar|deixar para depois)\s*[.!]*\s*$", re.I)
 MAX_VOLTAS = 3  # devoluções para a mesma pessoa antes de chamar o dono
 
 
@@ -95,7 +96,7 @@ def situacao(e: Estado) -> str:
         return "Nenhum app foi pedido ainda."
     arquivos, volta = e.get("arquivos", {}), e.get("volta")
     if e.get("fim") == "entregue":
-        fase = f"Entregue e no ar em {e['endereco']}" if e.get("endereco") else 'Pronto e testado, mas fora do ar. Vai ao ar quando o dono escrever "publicar".'
+        fase = f"Entregue e no ar em {e['endereco']}" if e.get("endereco") else 'Pronto e testado, mas fora do ar. Vai ao ar quando o dono tocar em Publicar.'
     elif e.get("fim") == "ajuda":
         fase = "Parado: uma parte voltou vezes demais, e a equipe espera uma decisão do dono."
     elif volta:
@@ -121,12 +122,17 @@ class Equipe:
     def ouvir(self, e: Estado) -> None:
         """Responde às perguntas do dono na hora. Só ordem de verdade vai para a fila e muda o app."""
         for texto in self.grupo.ordens_novas():
+            if AGORA_NAO.match(texto):
+                self.grupo.dizer("marta", "Combinado, não faço nada agora. O que está feito fica guardado.", para="dono")
+                continue
             if not PUBLICAR.match(texto):
-                pergunta = f"Situação do trabalho:\n{situacao(e)}\n\nMensagem do dono:\n{texto}"
+                pergunta = f"Situação do trabalho:\n{situacao(e)}\n\nConversa até aqui:\n{self.grupo.conversa()}\n\nMensagem do dono:\n{texto}"
                 r = self.ia.pedir("marta", f"{a.MARTA}\n{a.CONVERSAR}", pergunta, a.CONVERSA, teto=1000)
-                if r["tipo"] == "pergunta":
-                    self.grupo.dizer("marta", r["mensagem"], para="dono")
+                if r["tipo"] != "ordem":
+                    self.grupo.dizer("marta", r["mensagem"], para="dono", opcoes=r["opcoes"][:4])
                     continue
+                if len(texto) < 40 and r["mensagem"]:  # "sim" sozinho não diz nada a quem vai programar
+                    texto = f"{texto} ({r['mensagem']})"
             self.fila.append(texto)
 
     def ordens(self, e: Estado, com_publicar: bool = True) -> list[str]:
@@ -341,7 +347,7 @@ class Equipe:
         if self.estante and (pasta := self.estante.guardar(e)):
             self.grupo.dizer("raul", f"Separei o código para guardar em apps/{pasta}, no GitHub privado do dono.", para="marta")
         if os.getenv("PUBLICAR_SOZINHO") != "1":
-            self.grupo.dizer("raul", "O pacote está pronto. Só coloco no ar quando o dono escrever publicar.", para="marta")
+            self.grupo.dizer("raul", "O pacote está pronto. Só coloco no ar quando o dono mandar.", para="marta")
             return {"endereco": ""}
         return self.publicar_agora(e)
 
@@ -349,6 +355,8 @@ class Equipe:
         self.grupo.trabalhando("raul", "publicando o app")
         endereco, mensagem = self.publicar(e["plano"]["apelido"], e["plano"]["nome"], e["arquivos"])
         self.grupo.dizer("raul", mensagem, tipo="aprovado" if endereco else "fala", para="marta", endereco=endereco)
+        if endereco and self.estante:
+            self.estante.guardar({**e, "endereco": endereco})
         return {"endereco": endereco}
 
     def entregar(self, e: Estado) -> dict:
@@ -361,8 +369,8 @@ class Equipe:
             return {"pedidos": e["pedidos"] + ordens, "fim": ""}
         voltas = sum(e.get("voltas", {}).values())
         refeito = {0: "Nada precisou ser refeito.", 1: "Uma parte foi refeita no caminho."}.get(voltas, f"{voltas} partes foram refeitas no caminho.")
-        onde = "Está no ar." if e["endereco"] else "Os arquivos estão prontos, mas o app ainda não está no ar. Para publicar, escreva: publicar"
-        self.grupo.dizer("marta", f"{e['plano']['nome']} pronto. {refeito} {onde}", tipo="entrega", para="dono", endereco=e["endereco"])
+        onde = "Está no ar." if e["endereco"] else "Os arquivos estão prontos, mas o app ainda não está no ar. Quer publicar?"
+        self.grupo.dizer("marta", f"{e['plano']['nome']} pronto. {refeito} {onde}", tipo="entrega", para="dono", endereco=e["endereco"], opcoes=[] if e["endereco"] else ["Publicar", "Não publicar"])
         return {"fim": "entregue", "endereco": e["endereco"]}
 
     def pedir_ajuda(self, e: Estado) -> dict:
@@ -370,8 +378,8 @@ class Equipe:
         self.grupo.dizer(
             "marta",
             f"Paramos. Esta parte já voltou {MAX_VOLTAS} vezes e continua errada: {textwrap.shorten(volta['correcoes'][0], 220, placeholder='...')} "
-            "Me diga se simplificamos o pedido ou se tentamos de outro jeito.",
-            tipo="ajuda", para="dono",
+            "O que fazemos?",
+            tipo="ajuda", para="dono", opcoes=["Simplificar o pedido", "Tentar de outro jeito", "Deixar para depois"],
         )  # fmt: skip
         return {"fim": "ajuda"}
 

@@ -45,7 +45,7 @@ def atender(grafo, equipe: Equipe, grupo: Grupo, ordens: list[str]) -> None:
         equipe.ouvir(estado)  # pergunta não espera o app ficar pronto
         if grupo.mandou_parar():
             equipe.fila.clear()
-            grupo.dizer("marta", "Paramos aqui. O que já foi feito está guardado.", para="dono")
+            grupo.dizer("marta", "Paramos aqui. O que já foi feito está guardado.", para="dono", opcoes=["Continuar o trabalho", "Deixar para depois"])
             return
 
 
@@ -68,16 +68,20 @@ def main() -> None:
 
     if estante and (atual := grupo.projeto()).get("fim") == "entregue":
         print("App atual guardado:", estante.guardar(atual))  # antes que um pedido novo ocupe o lugar dele
+    if estante:
+        grupo.mostrar_projetos(estante.projetos())
     print("Equipe pronta. Mande uma ordem no grupo.")
     while True:
         try:
             if ordens := equipe.ordens(grupo.projeto()):
                 atender(grafo, equipe, grupo, ordens)
+                if estante:
+                    grupo.mostrar_projetos(estante.projetos())
                 grupo.trabalhando(None)
                 continue
             grupo.parou = False
         except IaIndisponivel as erro:
-            grupo.dizer("marta", f"Tivemos de parar. {erro}", tipo="ajuda", para="dono")
+            grupo.dizer("marta", f"Tivemos de parar. {erro}", tipo="ajuda", para="dono", opcoes=["Tentar de novo", "Deixar para depois"])
             grupo.trabalhando(None)
         except httpx.HTTPError as erro:
             print(f"Sem contato com o grupo: {erro}")
@@ -85,7 +89,7 @@ def main() -> None:
                 raise
         except Exception:
             traceback.print_exc()
-            grupo.dizer("marta", "Deu um erro no nosso sistema e paramos. O detalhe está no registro da execução.", tipo="ajuda", para="dono")
+            grupo.dizer("marta", "Deu um erro no nosso sistema e paramos. O detalhe está no registro da execução.", tipo="ajuda", para="dono", opcoes=["Tentar de novo", "Deixar para depois"])
             grupo.trabalhando(None)
             if opcoes.uma_vez:
                 raise

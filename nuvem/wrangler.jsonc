@@ -5,6 +5,8 @@
   "assets": { "directory": "public", "run_worker_first": ["/api/*", "/ws"] },
   "durable_objects": { "bindings": [{ "name": "GRUPO", "class_name": "Grupo" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Grupo"] }],
+  // Transforma o áudio do dono em texto (Whisper). Cota grátis diária da Cloudflare.
+  "ai": { "binding": "AI", "remote": true },
   // Quem acorda a equipe na nuvem. Vazio = a equipe roda no computador do dono.
   "vars": { "GITHUB_REPO": "" }
   // Segredos (wrangler secret put ...): CODIGO_DONO, TOKEN_MOTOR, GITHUB_TOKEN

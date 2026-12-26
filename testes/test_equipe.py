@@ -25,10 +25,14 @@ APP = {"api.js": API_BOA, "index.html": ensaio.HTML, "estilo.css": ensaio.CSS, "
 
 class GrupoFalso:
     def __init__(self, ordens=()):
-        self.falas, self.fotos, self.ordens = [], [], list(ordens)
+        self.falas, self.extras, self.fotos, self.ordens = [], [], [], list(ordens)
 
     def dizer(self, quem, texto, tipo="fala", para=None, **extra):
         self.falas.append((quem, tipo, para, texto))
+        self.extras.append(extra)
+
+    def conversa(self):
+        return "Marta: Quer fundo azul?"
 
     def trabalhando(self, *_): ...
 
@@ -280,7 +284,7 @@ def test_so_publica_quando_o_dono_manda(monkeypatch):
     monkeypatch.delenv("PUBLICAR_SOZINHO")
     fim, grupo, publicados = rodar(ensaio.IaDeEnsaio())
     assert fim["fim"] == "entregue" and not publicados
-    assert "escreva: publicar" in grupo.falas[-1][3]
+    assert "Quer publicar?" in grupo.falas[-1][3] and grupo.extras[-1]["opcoes"] == ["Publicar", "Não publicar"]
 
     grupo.projeto = lambda: fim
     guardados = []
@@ -362,3 +366,22 @@ def test_estante_guarda_consulta_e_reabre_apps(tmp_path):
     terceiro = fazer({"pedidos": ["Mude a primeira"], "plano": segundo["plano"], "arquivos": segundo["arquivos"]})
     assert terceiro["plano"]["apelido"] == "lista-de-compras" and terceiro["pedidos"] == ["Quero uma lista", "Mude a primeira"]
     assert not estante.tem("../fora")
+
+    estante.guardar({**segundo, "endereco": "https://dois.workers.dev"})
+    estante.guardar({**segundo, "endereco": ""})  # nova versão ainda não publicada: a antiga segue no ar
+    assert {p["endereco"] for p in estante.projetos()} == {"", "https://dois.workers.dev"}
+
+
+def test_botoes_de_resposta():
+    class Marta(ensaio.IaDeEnsaio):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+            assert "Quer fundo azul?" in mensagem  # ela lê a conversa antes de entender um "sim"
+            if "Que cor" in mensagem:
+                return {"tipo": "pergunta", "mensagem": "Quer azul?", "opcoes": ["Sim", "Não"]}
+            return {"tipo": "ordem", "mensagem": "Deixar o fundo azul.", "opcoes": []}
+
+    grupo = GrupoFalso(["Não publicar", "Que cor você sugere?", "Sim"])
+    equipe = Equipe(Marta(), grupo, None)
+    assert equipe.ordens({}) == [] and "Combinado" in grupo.falas[-1][3]
+    assert equipe.ordens({}) == [] and grupo.extras[-1]["opcoes"] == ["Sim", "Não"]
+    assert equipe.ordens({}) == ["Sim (Deixar o fundo azul.)"]

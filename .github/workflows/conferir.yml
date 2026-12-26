@@ -1,0 +1,24 @@
+name: Conferir com a IA de verdade
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y espeak-ng ffmpeg > /dev/null
+      - run: pip install -q -r requirements.txt
+      - run: python testes/ao_vivo.py
+        env:
+          GRUPO_URL: ${{ vars.GRUPO_URL }}
+          TOKEN_MOTOR: ${{ secrets.TOKEN_MOTOR }}
+          IA_CHAVE: ${{ secrets.IA_CHAVE }}

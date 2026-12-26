@@ -35,6 +35,12 @@ class Grupo:
     def foto(self, jpeg: bytes) -> int:
         return self._enviar("POST", "/api/fotos", content=jpeg, headers={"Content-Type": "image/jpeg"}).json()["id"]
 
+    def conversa(self) -> str:
+        """As últimas falas entre a Marta e o dono, para ela entender um "sim"."""
+        falas = self._enviar("GET", "/api/mensagens", params={"depois": max(0, self.ultima_ordem - 60)}).json()["mensagens"]
+        nossas = [m for m in falas if m["id"] < self.ultima_ordem and (m["quem"] == "dono" or m["para"] == "dono")]
+        return "\n".join(f"{'Dono' if m['quem'] == 'dono' else 'Marta'}: {m['texto'][:300]}" for m in nossas[-6:]) or "Nada ainda."
+
     def ordens_novas(self) -> list[str]:
         ordens = self._enviar("GET", "/api/ordens").json()
         if ordens:
@@ -55,6 +61,9 @@ class Grupo:
 
     def projeto(self) -> dict:
         return self._enviar("GET", "/api/projeto").json()
+
+    def mostrar_projetos(self, projetos: list[dict]) -> None:
+        self._enviar("PUT", "/api/projetos", json=projetos)
 
     def guardar_projeto(self, projeto: dict) -> None:
         self._enviar("PUT", "/api/projeto", json=projeto)

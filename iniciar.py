@@ -85,7 +85,7 @@ def main() -> None:
         pedir_chave()
     baixar_isolamento()
     celular = "--celular" in sys.argv
-    wrangler = ["node", "node_modules/wrangler/bin/wrangler.js", "dev", "--port", "8787", "--ip", "0.0.0.0" if celular else "127.0.0.1"]
+    wrangler = ["node", "node_modules/wrangler/bin/wrangler.js", "dev", "--local", "--port", "8787", "--ip", "0.0.0.0" if celular else "127.0.0.1"]
     grupo = subprocess.Popen(wrangler, cwd=RAIZ / "nuvem", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
     try:
         for _ in range(60):

@@ -4,6 +4,8 @@ Na nuvem, quem envia a pasta para o GitHub é o passo final do equipe.yml. Este 
 """
 
 import json
+import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 from oficina import TELAS
@@ -27,7 +29,12 @@ class Estante:
         for nome in EXTRAS:
             if arquivos.get(nome):
                 (pasta / nome).write_text(arquivos[nome], encoding="utf-8")
-        ficha = {"plano": plano, "pedidos": projeto.get("pedidos", [])}
+        antiga = json.loads((pasta / "plano.json").read_text(encoding="utf-8")) if self.tem(plano["apelido"]) else {}
+        ficha = {
+            "plano": plano, "pedidos": projeto.get("pedidos", []),
+            "endereco": projeto.get("endereco") or antiga.get("endereco", ""),  # mudar o app não o tira do ar
+            "criado_em": antiga.get("criado_em") or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }  # fmt: skip
         (pasta / "plano.json").write_text(json.dumps(ficha, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         partes = [
             f"# {plano['nome']}", plano["resumo"],
@@ -44,9 +51,23 @@ class Estante:
         pasta = self.pasta / apelido
         caminhos = {"api.js": pasta / "api.js", **{n: pasta / "publico" / n for n in TELAS}, **{n: pasta / n for n in EXTRAS}}
         arquivos = {n: c.read_text(encoding="utf-8") for n, c in caminhos.items() if c.exists()}
-        return {**json.loads((pasta / "plano.json").read_text(encoding="utf-8")), "arquivos": arquivos}
+        ficha = json.loads((pasta / "plano.json").read_text(encoding="utf-8"))
+        return {"plano": ficha["plano"], "pedidos": ficha["pedidos"], "arquivos": arquivos}
 
     def lista(self) -> list[str]:
         fichas = sorted(self.pasta.glob("*/plano.json"), key=lambda p: p.parent.name)
         planos = [json.loads(f.read_text(encoding="utf-8"))["plano"] for f in fichas[:30]]
         return [f"{p['apelido']}: {p['nome']}. {p['resumo'][:120]}" for p in planos]
+
+    def projetos(self) -> list[dict]:
+        """Para a tela Projetos do grupo, do mais novo para o mais antigo."""
+        repo = os.getenv("GITHUB_REPOSITORY")
+        fichas = [json.loads(p.read_text(encoding="utf-8")) for p in self.pasta.glob("*/plano.json")]
+        fichas.sort(key=lambda f: f.get("criado_em", ""), reverse=True)
+        return [
+            {
+                "nome": f["plano"]["nome"], "resumo": f["plano"]["resumo"], "criado_em": f.get("criado_em", ""), "endereco": f.get("endereco", ""),
+                "codigo": f"https://github.com/{repo}/tree/main/apps/{f['plano']['apelido']}" if repo else "",
+            }
+            for f in fichas
+        ]  # fmt: skip

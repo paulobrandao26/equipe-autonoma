@@ -10,7 +10,7 @@ let servidor
 let cookie
 
 before(async () => {
-  servidor = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', '8799', '--ip', '127.0.0.1',
+  servidor = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--port', '8799', '--ip', '127.0.0.1',
     '--persist-to', mkdtempSync(join(tmpdir(), 'grupo-')), '--var', 'CODIGO_DONO:dono-de-teste', '--var', 'TOKEN_MOTOR:motor-de-teste'],
   { cwd: join(import.meta.dirname, '..'), stdio: 'ignore' })
   for (let i = 0; i < 80; i++) {
@@ -58,4 +58,20 @@ test('bloqueia quem fica chutando o código', async () => {
   const respostas = []
   for (let i = 0; i < 9; i++) respostas.push((await pedir('POST', '/api/entrar', { corpo: { codigo: `chute${i}` } })).status)
   assert.deepEqual(respostas, [...Array(8).fill(401), 429])
+})
+
+test('o áudio exige entrada, tem limite e avisa quando a transcrição não está disponível', async () => {
+  const mandar = (body, headers) => fetch(`${URL_BASE}/api/audio`, { method: 'POST', headers, body })
+  assert.equal((await mandar('A'.repeat(200))).status, 401)
+  assert.equal((await mandar('A'.repeat(3_000_001), motor)).status, 413)
+  assert.equal((await mandar('nao e audio', motor)).status, 400)
+  assert.equal((await mandar('A'.repeat(200), motor)).status, 502) // no computador não há Whisper
+})
+
+test('a lista de projetos: a equipe grava, o dono lê e não altera', async () => {
+  const feitos = [{ nome: 'Lista', codigo: 'https://github.com/x', endereco: '' }]
+  assert.equal((await pedir('GET', '/api/projetos')).status, 401)
+  assert.equal((await pedir('PUT', '/api/projetos', { ...cookie, corpo: [] })).status, 404)
+  assert.equal((await pedir('PUT', '/api/projetos', { ...motor, corpo: feitos })).status, 200)
+  assert.deepEqual(await (await pedir('GET', '/api/projetos', cookie)).json(), feitos)
 })

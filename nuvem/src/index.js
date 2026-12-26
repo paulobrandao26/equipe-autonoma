@@ -9,6 +9,9 @@ const ACORDANDO = 3 * 60_000
 const ERROS_DE_CODIGO = 8 // por 15 minutos
 const FOTOS_GUARDADAS = 40
 
+// Dizer os nomes antes ajuda o Whisper a escrevê-los certo.
+const VOCABULARIO = 'Mensagem do dono para a equipe de aplicativos: Marta, Bento, Lia, Téo, Íris e Raul. Publicar, não publicar, aplicativo, app, tela, botão, lista, login, API.'
+
 const json = (dados, status = 200, headers = {}) => Response.json(dados, { status, headers })
 const bytes = (texto) => new TextEncoder().encode(texto)
 
@@ -68,6 +71,22 @@ export default {
       if (extra.length > 20_000) return json({ erro: 'Grande demais.' }, 413)
       return json(await grupo.anotar({ quem: m.quem, texto, tipo: m.tipo, para: m.para ?? null, extra }), 201)
     }
+    if (rota === 'GET /api/projetos') return json(JSON.parse(await grupo.ler('projetos', '[]')))
+    if (rota === 'POST /api/audio') {
+      // O áudio chega em base64, só passa por aqui e não fica guardado.
+      if (Number(request.headers.get('Content-Length')) > 3_000_000) return json({ erro: 'Áudio longo demais. Fale até 1 minuto.' }, 413)
+      const audio = await request.text()
+      if (!/^[A-Za-z0-9+/]{100}/.test(audio) || audio.length > 3_000_000) return json({ erro: 'Áudio inválido.' }, 400)
+      try {
+        const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
+          audio, language: 'pt', task: 'transcribe', vad_filter: true, condition_on_previous_text: false, initial_prompt: VOCABULARIO,
+        })
+        return json({ texto: String(r.text ?? '').trim() })
+      } catch (erro) {
+        console.error('Transcrição falhou:', erro.message)
+        return json({ erro: 'Não consegui transformar o áudio em texto. Tente de novo ou escreva.' }, 502)
+      }
+    }
     const [, foto] = url.pathname.match(/^\/api\/fotos\/(\d+)$/) ?? []
     if (foto && request.method === 'GET') {
       const dados = await grupo.verFoto(Number(foto))
@@ -100,11 +119,11 @@ export default {
         return json({ ok: true })
       }
       if (rota === 'GET /api/projeto') return json(JSON.parse(await grupo.ler('projeto', '{}')))
-      if (rota === 'PUT /api/projeto') {
+      if (rota === 'PUT /api/projeto' || rota === 'PUT /api/projetos') {
         const texto = await request.text()
         if (texto.length > 500_000) return json({ erro: 'Projeto grande demais.' }, 413)
         JSON.parse(texto)
-        await grupo.gravar('projeto', texto)
+        await grupo.gravar(url.pathname.slice(5), texto)
         return json({ ok: true })
       }
     }
