@@ -91,6 +91,13 @@ PLANO = objeto(
     mensagem=TEXTO,
 )
 
+CONVERSAR = """O dono escreveu no grupo. Diga o tipo da mensagem:
+- "ordem": pede para criar, mudar, corrigir ou tirar algo do app, mesmo em forma de pergunta ("dá para pôr fundo azul?").
+- "pergunta": quer saber algo, como está o trabalho, o que foi feito, ou só está conversando. Na dúvida, é "pergunta", e você pergunta o que ele quer.
+Em "mensagem", responda a ele usando só a situação abaixo. Se ela não diz, diga que não sabe. Não prometa prazo. Se for ordem, deixe "mensagem" vazia."""
+
+CONVERSA = objeto(tipo=escolha("ordem", "pergunta"), mensagem=TEXTO)
+
 REVISAR = """Compare o que foi entregue com o plano e com os pedidos do dono. Passe por cada critério do plano e ache no código o trecho que o cumpre; o texto da tela tem de ser verdade (um "total do mês" soma só o mês). Recuse só por algo concreto que falta, \
 está errado ou quebraria na mão do usuário. Gosto pessoal não é motivo. Se recusar, liste em "correcoes" cada ponto e como corrigir. \
 Se aprovar, deixe "correcoes" vazia."""

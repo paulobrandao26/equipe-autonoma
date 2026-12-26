@@ -204,6 +204,7 @@ $('escrever').addEventListener('submit', async (evento) => {
   const texto = $('texto').value.trim()
   if (!texto) return
   $('texto').value = ''
+  if (filtro) filtrar(filtro) // volta para a conversa toda, senão a ordem some da tela
   try {
     receber(await enviar('/api/mensagens', { texto }))
   } catch (erro) {

@@ -320,3 +320,17 @@ def test_colocar_na_nuvem_guarda_os_segredos_cifrados(tmp_path, monkeypatch):
     nuvem.guardar("IA_CHAVE", "c")
     nuvem.guardar("NOVA", "d")
     assert nuvem.ler_env() == {"IA_CHAVE": "c", "NOVA": "d"}
+
+
+def test_pergunta_do_dono_tem_resposta_e_nao_mexe_no_app():
+    fim, grupo, _ = rodar(ensaio.IaDeEnsaio(), ordens=["Como está o projeto?"])
+    respostas = [f for f in grupo.falas if f[:3] == ("marta", "fala", "dono")]
+    assert respostas and "Em andamento" in respostas[0][3]
+    assert fim["pedidos"] == ["Quero uma lista"]
+
+    grupo = GrupoFalso(["E agora, como está?", "publicar"])
+    equipe = Equipe(ensaio.IaDeEnsaio(), grupo, None)
+    assert equipe.ordens(fim) == [] and "no ar" in grupo.falas[-1][3]
+    assert equipe.ordens(fim, com_publicar=False) == [] and equipe.ordens(fim) == ["publicar"]
+    grupo.ordens = ["Oi, tudo bem?"]
+    assert equipe.ordens({}) == [] and grupo.falas

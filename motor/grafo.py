@@ -87,9 +87,52 @@ def conferir_rotas(plano: dict, arquivos: dict[str, str]) -> list[str]:
     return problemas
 
 
+def situacao(e: Estado) -> str:
+    """O que a Marta sabe quando o dono pergunta. São fatos do programa, não lembrança da IA."""
+    if not e.get("plano"):
+        return "Nenhum app foi pedido ainda."
+    arquivos, volta = e.get("arquivos", {}), e.get("volta")
+    if e.get("fim") == "entregue":
+        fase = f"Entregue e no ar em {e['endereco']}" if e.get("endereco") else 'Pronto e testado, mas fora do ar. Vai ao ar quando o dono escrever "publicar".'
+    elif e.get("fim") == "ajuda":
+        fase = "Parado: uma parte voltou vezes demais, e a equipe espera uma decisão do dono."
+    elif volta:
+        fase = f"Em andamento. Voltou para {volta['para']} refazer: {textwrap.shorten(volta['correcoes'][0], 300, placeholder='...')}"
+    else:
+        fase = "Em andamento."
+    feito = [nome for nome, chave in (("API", "api.js"), ("telas", "tela.js"), ("testes", "api.teste.mjs"), ("relatório de segurança", "relatorio.md")) if arquivos.get(chave)]
+    return "\n".join([
+        f"App: {e['plano']['nome']}. {e['plano']['resumo']}",
+        f"Fase: {fase}",
+        f"Já escrito: {', '.join(feito) or 'nada ainda'}",
+        f"Partes refeitas: {sum((e.get('voltas') or {}).values())}",
+        f"O app faz: {'; '.join(e['plano']['criterios'])}",
+    ])  # fmt: skip
+
+
 class Equipe:
     def __init__(self, ia, grupo, publicar):
         self.ia, self.grupo, self.publicar = ia, grupo, publicar
+        self.fila: list[str] = []  # ordens já lidas que ainda não entraram no trabalho
+
+    # ---------- o dono ----------
+    def ouvir(self, e: Estado) -> None:
+        """Responde às perguntas do dono na hora. Só ordem de verdade vai para a fila e muda o app."""
+        for texto in self.grupo.ordens_novas():
+            if not PUBLICAR.match(texto):
+                pergunta = f"Situação do trabalho:\n{situacao(e)}\n\nMensagem do dono:\n{texto}"
+                r = self.ia.pedir("marta", f"{a.MARTA}\n{a.CONVERSAR}", pergunta, a.CONVERSA, teto=1000)
+                if r["tipo"] == "pergunta":
+                    self.grupo.dizer("marta", r["mensagem"], para="dono")
+                    continue
+            self.fila.append(texto)
+
+    def ordens(self, e: Estado, com_publicar: bool = True) -> list[str]:
+        """Tira da fila. No meio do trabalho, "publicar" fica guardado para a hora da entrega."""
+        self.ouvir(e)
+        agora = [o for o in self.fila if com_publicar or not PUBLICAR.match(o)]
+        self.fila = [o for o in self.fila if o not in agora]
+        return agora
 
     # ---------- apoio ----------
     def _pedido(self, e: Estado) -> str:
@@ -155,7 +198,7 @@ class Equipe:
             return self._devolver(e, "marta", quem, problemas, f"{nome}, isso quebra uma regra do projeto. Arruma, por favor.")
         if quem == "bento" and (problemas := conferir_rotas(e["plano"], e["arquivos"])):
             return self._devolver(e, "marta", "bento", problemas, "Bento, chamei as rotas com os exemplos do plano e nem todas responderam como combinado.")
-        ordens = self.grupo.ordens_novas()  # o dono pode falar no meio do trabalho
+        ordens = self.ordens(e, com_publicar=False)  # o dono pode falar no meio do trabalho
         pedidos = e["pedidos"] + ordens
         novo = {**e, "pedidos": pedidos}
         aviso = "\n\nO dono acabou de falar no grupo. Responda a ele na mensagem e cobre isso se couber nesta parte." if ordens else ""
@@ -284,7 +327,7 @@ class Equipe:
         return {"endereco": endereco}
 
     def entregar(self, e: Estado) -> dict:
-        ordens = self.grupo.ordens_novas()
+        ordens = self.ordens({**e, "fim": "entregue"})
         if any(PUBLICAR.match(o) for o in ordens):
             e = {**e, **self.publicar_agora(e)}
             ordens = [o for o in ordens if not PUBLICAR.match(o)]

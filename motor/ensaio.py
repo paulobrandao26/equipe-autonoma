@@ -214,6 +214,10 @@ class IaDeEnsaio:
         if formato is a.PLANO:
             self.vez = {}
             return dict(PLANO)
+        if formato is a.CONVERSA:
+            if mensagem.rstrip().endswith("?"):
+                return {"tipo": "pergunta", "mensagem": mensagem.split("Fase: ")[-1].split("\n")[0]}
+            return {"tipo": "ordem", "mensagem": ""}
         if formato is a.BACK:
             codigo, texto = self._proxima("bento", BACKS)
             return {"api_js": codigo, "mensagem": texto}

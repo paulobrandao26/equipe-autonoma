@@ -25,6 +25,7 @@ class Grupo:
         return r
 
     def dizer(self, quem: str, texto: str, tipo: str = "fala", para: str | None = None, **extra) -> None:
+        print(f"[{quem}/{tipo}] {texto.strip()[:300]}", *extra.get("correcoes", []), sep="\n  - ", flush=True)  # para achar o erro no registro da execução
         self._enviar("POST", "/api/mensagens", json={"quem": quem, "texto": texto.strip()[:2000] or "Terminei.", "tipo": tipo, "para": para, "extra": extra})
 
     def trabalhando(self, quem: str | None, fazendo: str = "") -> None:

@@ -40,8 +40,10 @@ def atender(grafo, equipe: Equipe, grupo: Grupo, ordens: list[str]) -> None:
     estado = {"pedidos": projeto.get("pedidos", []) + ordens, "plano": projeto.get("plano", {}), "arquivos": projeto.get("arquivos", {})}
     for estado in grafo.stream(estado, {"recursion_limit": 80}, stream_mode="values"):
         # Guarda a cada passo: se a máquina cair, o trabalho feito continua lá.
-        grupo.guardar_projeto({k: estado.get(k) for k in ("pedidos", "plano", "arquivos", "endereco", "fim")})
+        grupo.guardar_projeto({k: estado.get(k) for k in ("pedidos", "plano", "arquivos", "endereco", "fim", "voltas")})
+        equipe.ouvir(estado)  # pergunta não espera o app ficar pronto
         if grupo.mandou_parar():
+            equipe.fila.clear()
             grupo.dizer("marta", "Paramos aqui. O que já foi feito está guardado.", para="dono")
             return
 
@@ -65,8 +67,7 @@ def main() -> None:
     print("Equipe pronta. Mande uma ordem no grupo.")
     while True:
         try:
-            ordens = grupo.ordens_novas()
-            if ordens:
+            if ordens := equipe.ordens(grupo.projeto()):
                 atender(grafo, equipe, grupo, ordens)
                 grupo.trabalhando(None)
                 continue

@@ -188,7 +188,7 @@ export class Grupo extends DurableObject {
       },
       body: JSON.stringify({ ref: 'main' }),
     }).catch(() => null)
-    if (r?.ok) return
+    if (r?.ok) return this.avisar({ situacao: { quem: 'marta', fazendo: 'acordando a equipe. Leva cerca de um minuto' } })
     this.gravar('acordada_em', 0)
     this.anotar({ quem: 'marta', texto: `O GitHub não ligou a equipe (erro ${r?.status ?? 'de conexão'}). Confira o GITHUB_TOKEN e mande a ordem de novo.`, tipo: 'ajuda', para: 'dono' })
   }

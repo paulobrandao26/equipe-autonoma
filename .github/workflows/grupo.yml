@@ -1,0 +1,26 @@
+# Põe no ar a versão nova do aplicativo do grupo. As conversas e os segredos ficam como estão.
+name: Atualizar o grupo
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  grupo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: nuvem
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+      - run: npx wrangler deploy --var "GITHUB_REPO:$GITHUB_REPOSITORY"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
