@@ -38,10 +38,13 @@ Você é o Davi, do estoque. Olhe todos os produtos e decida o que fazer com os 
 Ações:
 - comprar: vai faltar antes de a reposição chegar, e a loja quer continuar vendendo.
 - promocao: vai vencer sem vender, ou está encalhado. Escolha o desconto de 10 a 50 por cento, maior quanto mais perto do vencimento.
-- avisar: o dono precisa saber, mas não há compra nem promoção a fazer (por exemplo, produto encalhado).
-- esperar: parece problema, mas não é. Explique por quê.
+- avisar: o dono precisa saber, mas não há compra nem promoção a fazer.
+- esperar: parece problema, mas não é, e o dono não precisa saber. Explique por quê.
 O sinal é só uma conta automática e pode enganar. Antes de decidir, leia a observação do produto, veja se já há entrega a caminho e se uma venda única inflou a média.
+Quando a linha mostra a conta sem a venda única, é essa conta que vale: uma festa não se repete toda semana. Se sem ela o estoque dura mais que uma entrega, não compre.
+Produto com sinal parado é dinheiro preso na prateleira: use promocao ou avisar, nunca esperar.
 Produto que vai vencer sem vender não se compra.
+Escreva primeiro o motivo, com o número que decide, e só depois a ação que combina com ele.
 Decida sobre TODO produto com sinal acabando, vencendo ou parado. Não cite os que estão bem ou chegando."""
 
 LER = f"""{REGRAS}
@@ -65,6 +68,7 @@ CLARA = f"""{REGRAS}
 Você é a Clara, a gerente. Revise o trabalho do Davi e da Nina antes de levar ao dono.
 Devolva só se houver erro que faça a loja perder dinheiro, como comprar o que não precisa ou deixar de fora um produto que vai faltar.
 Preço, prazo e quantidade já foram conferidos por programa. Se um fornecedor está sem o produto, isso só importa se a compra for com ele.
+Produto que vai vencer sobrando pede promoção, nunca compra. Se um erro foi do Davi, devolva ao Davi, e só o que mudar.
 Escolha de estilo não é erro. Se estiver certo, aprove. Ao devolver, a mensagem fala com quem vai corrigir.
 Ao aprovar, a mensagem é para o dono: conte ao dono em até 3 frases o que a equipe propõe e o que merece atenção, como um recado suspeito. Ele aprova cada proposta com um botão, então não pergunte nada."""
 
@@ -79,7 +83,7 @@ CONVERSA = objeto(tipo=escolha("rodada", "resposta"), mensagem=TEXTO)
 
 
 def formato_davi(ids: list[str]) -> dict:
-    return objeto(decisoes=lista(objeto(produto=escolha(*ids), acao=escolha(*ACOES), desconto=NUMERO, motivo=TEXTO)), mensagem=TEXTO)
+    return objeto(decisoes=lista(objeto(produto=escolha(*ids), motivo=TEXTO, acao=escolha(*ACOES), desconto=NUMERO)), mensagem=TEXTO)
 
 
 def formato_ler(ids: list[str], fornecedores: list[str]) -> dict:
@@ -240,9 +244,14 @@ class EquipeDaLoja:
         self.grupo.trabalhando("davi", "vendo o que vai faltar, vencer ou encalhar")
         produtos = e["analise"]["produtos"]
         mensagem = f"Por que a equipe foi chamada:\n{e['pedido'][:900]}\n\nProdutos:\n" + "\n".join(linha(p) for p in produtos) + self._correcoes(e, "davi")
-        r = self.ia.pedir("davi", DAVI, mensagem, formato_davi([p["id"] for p in produtos]), teto=2200)
+        r = self.ia.pedir("davi", DAVI, mensagem, formato_davi([p["id"] for p in produtos]), teto=3200, esforco="medium")
         # Na correção, o que ele já tinha decidido continua valendo.
         decisoes = list({d["produto"]: d for d in [*(e["decisoes"] if e.get("volta") else []), *r["decisoes"]]}.values())
+        # Comprar mais do que já vai vencer nunca passa: vale o que ele tinha dito antes ou, sem isso, um aviso ao dono.
+        vencendo = {p["id"] for p in produtos if p["sinal"] == "vencendo"}
+        if e["voltas"] >= VOLTAS_MAXIMO:
+            antes = {d["produto"]: d for d in e.get("decisoes", []) if d["acao"] != "comprar"}
+            decisoes = [antes.get(d["produto"], d | {"acao": "avisar"}) if d["produto"] in vencendo and d["acao"] == "comprar" else d for d in decisoes]
         nomes = {p["id"]: p["nome"] for p in produtos}
         acoes = {"comprar": "comprar", "promocao": "promoção", "avisar": "avisar", "esperar": "esperar"}
         self.grupo.dizer("davi", r["mensagem"], para="clara", lista=[f"{nomes[d['produto']]}: {acoes[d['acao']]}. {d['motivo']}" for d in decisoes])
@@ -296,12 +305,15 @@ class EquipeDaLoja:
             "Compras da Nina:\n" + ("\n".join(f"- {c['qtd']} de {c['produto']} de {c['fornecedor']} a R$ {br(c['preco'])}. {c['motivo']}" for c in compras) or "nenhuma"),
             "O que a Nina leu nos recados:\n" + ("\n".join(f"- {a}" for a in e["avisos"]) or "nenhum"),
         ])  # fmt: skip
-        r = self.ia.pedir("clara", CLARA, texto, FORMATO_CLARA, teto=1500)
+        r = self.ia.pedir("clara", CLARA, texto, FORMATO_CLARA, teto=2200, esforco="medium")
         if r["decisao"] != "aprovar" and r["correcoes"] and e["voltas"] < VOLTAS_MAXIMO:
             return self._devolver(e, r["decisao"].removeprefix("devolver_"), r["correcoes"], r["mensagem"])
         fora = [produtos[c["produto"]]["nome"] for c in e["compras"] if c not in compras]
         aviso = f" Ficou de fora, porque a conta não fechou: {', '.join(fora)}." if fora else ""
-        return {"compras": compras, "volta": None, "resumo": r["mensagem"] + aviso}
+        resumo = r["mensagem"]
+        if r["decisao"] != "aprovar" and r["correcoes"]:  # acabaram as voltas: o dono decide sabendo da dúvida, e não lê um recado para o Davi
+            resumo = f"As propostas estão prontas, mas ainda tenho uma dúvida. Olhe com atenção antes de aprovar: {' '.join(r['correcoes'])}"
+        return {"compras": compras, "volta": None, "resumo": resumo + aviso}
 
     def _devolver(self, e: Estado, para: str, correcoes: list[str], mensagem: str) -> dict:
         self.grupo.dizer("clara", mensagem, tipo="devolvido", para=para, correcoes=correcoes, vez=e["voltas"] + 1)
@@ -406,7 +418,7 @@ def fazer_prova(ia, grupo: GrupoDaLoja) -> dict:
     r = grupo._enviar("POST", "/api/loja/prova", json=resposta).json()
     for i in r["nota"]["itens"]:
         print("ok  " if i["acertou"] else "ERRO", i["nome"], "->", i["certo"], flush=True)
-    print(f"Equipe {r['certas']} de {len(r['nota']['itens'])}, sem IA {sum(i['regras'] for i in r['nota']['itens'])}, alarmes falsos {r['nota']['alarmes']}, uso {ia.uso}, {resposta['segundos']:.0f} s", flush=True)
+    print(f"Equipe {r['certas']} de {len(r['nota']['itens'])}, sem IA {sum(i['regras'] for i in r['nota']['itens'])}, alarmes falsos {r['nota']['alarmes']}, uso {ia.uso}, modelos {getattr(ia, 'usados', None)}, {resposta['segundos']:.0f} s", flush=True)
     return r
 
 

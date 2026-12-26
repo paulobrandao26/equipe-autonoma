@@ -55,13 +55,14 @@ class Ia:
         self.avisar_espera = avisar_espera
         self.cliente = cliente or httpx.Client(timeout=300)
         self.sem_cota: set[str] = set()
+        self.usados: dict[str, int] = {}  # quantas respostas vieram de cada modelo
         self.uso = {"pedidos": 0, "entrada": 0, "saida": 0}  # o que a IA gastou, para medir o custo
         chave = os.getenv("IA_CHAVE", "")
         if not chave and "localhost" not in self.url and "127.0.0.1" not in self.url:
             raise IaIndisponivel("Falta a IA_CHAVE no arquivo .env.")
         self.cabecalhos = {"Authorization": f"Bearer {chave}"} if chave else {}
 
-    def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 4500) -> dict:
+    def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 4500, esforco: str | None = None) -> dict:
         # O plano grátis conta a pergunta e a resposta no mesmo limite por minuto.
         entrada = int(len(sistema + mensagem + json.dumps(formato)) / 3.2)
         teto = min(teto, self.limite_minuto - entrada - 200)
@@ -81,7 +82,7 @@ class Ia:
                     "response_format": {"type": "json_schema", "json_schema": {"name": "resposta", "strict": True, "schema": formato}},
                 }
                 if self.esforco:
-                    corpo["reasoning_effort"] = self.esforco
+                    corpo["reasoning_effort"] = esforco or self.esforco
                 try:
                     r = self.cliente.post(f"{self.url}/chat/completions", headers=self.cabecalhos, json=corpo)
                 except httpx.TransportError as erro:
@@ -95,6 +96,8 @@ class Ia:
                     espera = segundos_de_espera(r)
                     if espera > ESPERA_MAXIMA:
                         self.sem_cota.add(modelo)
+                        ultimo_erro = "a cota grátis de hoje acabou"
+                        print(f"{modelo}: {r.text[:300]}", flush=True)
                         break
                     if espera > 5:
                         self.avisar_espera(int(espera))
@@ -115,6 +118,7 @@ class Ia:
                 try:
                     resposta = json.loads(r.json()["choices"][0]["message"]["content"])
                     if isinstance(resposta, dict) and all(campo in resposta for campo in formato["required"]):
+                        self.usados[modelo] = self.usados.get(modelo, 0) + 1
                         return resposta
                 except (KeyError, TypeError, ValueError):
                     pass
