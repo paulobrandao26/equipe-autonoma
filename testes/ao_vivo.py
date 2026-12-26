@@ -23,7 +23,7 @@ PROJETO = {
 }  # fmt: skip
 FRASES = {
     "muito bom gostei do trabalho": "conversa", "bom dia marta": "conversa", "ficou feio demais isso aí": "conversa", "como está o projeto?": "pergunta",
-    "marta?": "conversa", "dá pra deixar o fundo azul?": "ordem", "quero um app de anotar gastos": "ordem",
+    "obrigado, marta": "conversa", "dá pra deixar o fundo azul?": "ordem", "quero um app de anotar gastos": "ordem",
 }  # fmt: skip
 AUDIOS = ["Marta, como está o projeto da lista de compras?", "Quero um aplicativo para anotar meus gastos do mês. O Bento faz a API e a Lia faz a tela."]
 

@@ -100,7 +100,7 @@ CONVERSAR = """O dono escreveu no grupo. Diga o tipo da mensagem:
 Em "mensagem", responda ao que ele disse, como uma colega de trabalho simpática. Aqui pode cumprimentar e agradecer.
 - Na pergunta, use só os fatos da situação abaixo; se ela não traz a resposta, diga com jeito o que você não sabe. Não prometa prazo.
 - Na conversa, responda à altura e não fale de situação que ele não perguntou: ao elogio, agradeça em nome da equipe; ao cumprimento, cumprimente e ofereça ajuda; à reclamação, reconheça e pergunte o que mudar. Nunca responda "não sei" a uma conversa.
-Se for ordem, "mensagem" é a ordem completa em uma frase, juntando o que a conversa já tinha dito (um "sim" vira o que ele aceitou).
+Se for ordem, "mensagem" é a ordem completa em uma frase, juntando o que a conversa já tinha dito (um "sim" vira o que ele aceitou), sem acrescentar nada que ele não disse.
 Em "opcoes": se a sua mensagem termina em pergunta de sim ou não, ou com 2 a 4 respostas possíveis, liste as respostas, de até 4 palavras cada, prontas para o dono tocar. Senão, lista vazia."""
 
 CONVERSA = objeto(tipo=escolha("ordem", "pergunta", "conversa"), mensagem=TEXTO, opcoes=lista(TEXTO))
