@@ -5,7 +5,7 @@ on:
 concurrency:
   group: equipe
 permissions:
-  contents: read
+  contents: write # só o último passo usa, para guardar os apps
 jobs:
   equipe:
     runs-on: ubuntu-latest
@@ -13,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: main
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -33,3 +34,17 @@ jobs:
           PUBLICAR_SOZINHO: ${{ vars.PUBLICAR_SOZINHO }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Guardar os apps no repositório
+        if: always()
+        env:
+          CHAVE: ${{ github.token }}
+        run: |
+          [ -d apps ] || exit 0
+          git add apps
+          git diff --cached --quiet && exit 0
+          git config user.name "Equipe autônoma"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Guardar os apps da equipe"
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$CHAVE" | base64 -w0)"
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main

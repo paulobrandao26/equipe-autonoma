@@ -334,3 +334,31 @@ def test_pergunta_do_dono_tem_resposta_e_nao_mexe_no_app():
     assert equipe.ordens(fim, com_publicar=False) == [] and equipe.ordens(fim) == ["publicar"]
     grupo.ordens = ["Oi, tudo bem?"]
     assert equipe.ordens({}) == [] and grupo.falas
+
+
+def test_estante_guarda_consulta_e_reabre_apps(tmp_path):
+    from estante import Estante
+
+    class Marta(ensaio.IaDeEnsaio):
+        plano = {}
+
+        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+            r = super().pedir(agente, sistema, mensagem, formato, teto)
+            vistas.append(mensagem)
+            return {**r, **self.plano} if formato is a.PLANO else r
+
+    vistas, ia, estante = [], Marta(), Estante(tmp_path)
+    equipe = Equipe(ia, GrupoFalso(), lambda *_: ("", ""), estante)
+    fazer = lambda estado: montar(equipe).invoke(estado, {"recursion_limit": 80})  # noqa: E731
+    primeiro = fazer({"pedidos": ["Quero uma lista"], "plano": {}, "arquivos": {}})
+    assert estante.abrir("lista-de-compras")["arquivos"] == primeiro["arquivos"]
+
+    ia.plano, vistas[:] = {"base": "lista-de-compras"}, []  # app novo, parecido: não ocupa a pasta do outro
+    segundo = fazer({"pedidos": ["Quero outra lista"], "plano": primeiro["plano"], "arquivos": primeiro["arquivos"]})
+    assert "Apps guardados:\nlista-de-compras" in vistas[0] and "API de um app anterior" in vistas[1]
+    assert segundo["plano"]["apelido"] == "lista-de-compras-2" and len(estante.lista()) == 2
+
+    ia.plano = {"novo": False, "base": "lista-de-compras"}  # o dono volta ao primeiro app
+    terceiro = fazer({"pedidos": ["Mude a primeira"], "plano": segundo["plano"], "arquivos": segundo["arquivos"]})
+    assert terceiro["plano"]["apelido"] == "lista-de-compras" and terceiro["pedidos"] == ["Quero uma lista", "Mude a primeira"]
+    assert not estante.tem("../fora")

@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 sys.path.insert(0, str(Path(__file__).parent))
 load_dotenv(Path(__file__).parent.parent / ".env")
 
+from estante import Estante  # noqa: E402
 from grafo import PUBLICAR, Equipe, montar  # noqa: E402
 from grupo import Grupo  # noqa: E402
 from ia import Ia, IaIndisponivel  # noqa: E402
@@ -61,9 +62,12 @@ def main() -> None:
         ia = IaDeEnsaio(pausa=float(os.getenv("ENSAIO_PAUSA", "2")))
     else:
         ia = Ia(avisar_espera=lambda s: grupo.trabalhando("marta", f"esperando a IA por {s} s"))
-    equipe = Equipe(ia, grupo, publicar)
+    estante = None if opcoes.ensaio else Estante()
+    equipe = Equipe(ia, grupo, publicar, estante)
     grafo = montar(equipe)
 
+    if estante and (atual := grupo.projeto()).get("fim") == "entregue":
+        print("App atual guardado:", estante.guardar(atual))  # antes que um pedido novo ocupe o lugar dele
     print("Equipe pronta. Mande uma ordem no grupo.")
     while True:
         try:

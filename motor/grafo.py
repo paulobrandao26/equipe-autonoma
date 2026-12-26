@@ -9,6 +9,7 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 
 import agentes as a
+from estante import Estante
 from oficina import TELAS, Oficina, conferir
 
 PUBLICAR = re.compile(r"^\s*(pode\s+)?(publicar|publica|publique)\s*[.!]*\s*$", re.I)
@@ -20,6 +21,7 @@ class Estado(TypedDict, total=False):
     plano: dict
     arquivos: dict[str, str]
     roteiro: list[dict]
+    base: str  # app da estante que serve de exemplo
     volta: dict | None  # {"para": quem refaz, "correcoes": [...]}; None = pode seguir
     achados: list[str]  # falhas de segurança já encontradas neste pedido
     voltas: dict[str, int]  # quantas vezes cada um já teve de refazer
@@ -111,8 +113,8 @@ def situacao(e: Estado) -> str:
 
 
 class Equipe:
-    def __init__(self, ia, grupo, publicar):
-        self.ia, self.grupo, self.publicar = ia, grupo, publicar
+    def __init__(self, ia, grupo, publicar, estante: Estante | None = None):
+        self.ia, self.grupo, self.publicar, self.estante = ia, grupo, publicar, estante
         self.fila: list[str] = []  # ordens já lidas que ainda não entraram no trabalho
 
     # ---------- o dono ----------
@@ -156,28 +158,49 @@ class Equipe:
     # ---------- pessoas ----------
     def planejar(self, e: Estado) -> dict:
         self.grupo.trabalhando("marta", "montando o plano")
-        antes = ""
-        if e.get("arquivos", {}).get("api.js"):
-            velho = {k: v for k, v in e["plano"].items() if k != "mensagem"}
-            antes = f"\n\nProjeto que já existe:\n{em_json(velho)}"
-        plano = self.ia.pedir("marta", f"{a.MARTA}\n{a.PLANEJAR}{a.documentos('marta')}", self._pedido(e) + antes, a.PLANO, teto=2500)
+        antes, plano = self._plano(e)
+        base = plano["base"] if self.estante and self.estante.tem(plano["base"]) else ""
+        if base and not plano["novo"] and base != e.get("plano", {}).get("apelido"):
+            guardado = self.estante.abrir(base)  # o dono quer mexer num app antigo: ele volta para a mesa
+            e = {**e, **guardado, "pedidos": guardado["pedidos"] + e["pedidos"][-1:]}
+            antes, plano = self._plano(e)
+            plano["novo"] = False
         if antes and not plano["novo"]:
             plano["apelido"] = e["plano"]["apelido"]  # mudança no mesmo app continua no mesmo endereço
         plano["apelido"] = re.sub(r"[^a-z0-9]+", "-", plano["apelido"].lower()).strip("-")[:30].strip("-") or "app"
         novo = plano["novo"] or not antes
+        if novo and self.estante:
+            livre, n = plano["apelido"], 2
+            while self.estante.tem(livre):  # app novo nunca ocupa a pasta nem o endereço de outro
+                livre, n = f"{plano['apelido']}-{n}", n + 1
+            plano["apelido"] = livre
         self.grupo.dizer("marta", plano["mensagem"], tipo="plano", para="dono", plano={k: plano[k] for k in ("nome", "resumo", "criterios")})
         return {
             "plano": plano,
+            "base": base if novo else "",
             "pedidos": e["pedidos"][-1:] if novo else e["pedidos"],
             "arquivos": {} if novo else e["arquivos"],
             "volta": None, "voltas": {}, "achados": [], "front_feito": False, "testes_prontos": False, "falhas_qa": 0, "roteiro": [], "endereco": "", "fim": "",
         }  # fmt: skip
+
+    def _plano(self, e: Estado) -> tuple[str, dict]:
+        antes = ""
+        if e.get("arquivos", {}).get("api.js"):
+            velho = {k: v for k, v in e["plano"].items() if k != "mensagem"}
+            antes = f"\n\nProjeto que já existe:\n{em_json(velho)}"
+        guardados = self.estante.lista() if self.estante else []
+        lista = "\n\nApps guardados:\n" + "\n".join(guardados) if guardados else ""
+        plano = self.ia.pedir("marta", f"{a.MARTA}\n{a.PLANEJAR}{a.documentos('marta')}", self._pedido(e) + antes + lista, a.PLANO, teto=2500)
+        return antes, plano
 
     def back_end(self, e: Estado) -> dict:
         self.grupo.trabalhando("bento", "escrevendo a API")
         # Com o teste à vista, ele corrige o que falhou em vez de adivinhar.
         nomes = ("api.js", "api.teste.mjs") if (e.get("volta") or {}).get("de") == "qa" else ("api.js",)
         pergunta = f"{self._contexto(e)}\n\n{blocos(e['arquivos'], *nomes)}{self._correcoes(e, 'bento')}"
+        if e.get("base") and not e["arquivos"].get("api.js"):
+            exemplo = self.estante.abrir(e["base"])["arquivos"]["api.js"]
+            pergunta += f"\n\nAPI de um app anterior que passou nos testes. Sirva-se do jeito, mas siga o plano de agora:\n{exemplo[:6000]}"
         r = self.ia.pedir("bento", a.BENTO + a.documentos("bento"), pergunta, a.BACK)
         self.grupo.dizer("bento", r["mensagem"], tipo="codigo", para="marta", arquivos=["api.js"])
         return {"arquivos": {**e["arquivos"], "api.js": r["api_js"]}}
@@ -315,6 +338,8 @@ class Equipe:
         return respostas, mensagem
 
     def devops(self, e: Estado) -> dict:
+        if self.estante and (pasta := self.estante.guardar(e)):
+            self.grupo.dizer("raul", f"Separei o código para guardar em apps/{pasta}, no GitHub privado do dono.", para="marta")
         if os.getenv("PUBLICAR_SOZINHO") != "1":
             self.grupo.dizer("raul", "O pacote está pronto. Só coloco no ar quando o dono escrever publicar.", para="marta")
             return {"endereco": ""}

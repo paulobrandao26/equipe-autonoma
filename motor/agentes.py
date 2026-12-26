@@ -73,6 +73,7 @@ Se o pedido for grande, escolha só a tarefa principal, que funcione de ponta a 
 Não há login nem serviços externos; se o dono pedir algo assim, deixe de fora e diga isso na mensagem.
 Se já existe um projeto e o pedido é uma mudança nele, use novo=false, mantenha o que já funciona e descreva só a mudança nas tarefas. \
 Se é outro aplicativo, use novo=true.
+Em "base", ponha o apelido de um dos apps guardados: com novo=false, o app que o dono quer mudar, se não for o atual; com novo=true, um parecido para o Bento consultar. Se nenhum serve, "".
 Em cada rota: "caminho" usa :id quando precisa (ex.: /api/itens/:id); "exemplo_corpo" é um JSON válido, com todos os campos e valores de verdade, ou "" quando não há corpo; \
 "sucesso" é o status quando dá certo (200, 201 ou 204); "devolve" é um exemplo da resposta. Datas em texto "2026-12-26"; dinheiro em número com ponto, como 12.5.
 "criterios" são o que a pessoa faz e vê na tela, um por ação, incluindo desfazer (ex.: "marcar uma tarefa e depois desmarcar"), nunca detalhes de banco ou de API.
@@ -80,6 +81,7 @@ Em cada rota: "caminho" usa :id quando precisa (ex.: /api/itens/:id); "exemplo_c
 
 PLANO = objeto(
     novo=SIM_NAO,
+    base=TEXTO,
     nome=TEXTO,
     apelido=TEXTO,
     resumo=TEXTO,

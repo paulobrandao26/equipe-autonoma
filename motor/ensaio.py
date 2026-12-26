@@ -7,7 +7,7 @@ import time
 import agentes as a
 
 PLANO = {
-    "novo": True, "nome": "Lista de compras", "apelido": "lista-de-compras",
+    "novo": True, "base": "", "nome": "Lista de compras", "apelido": "lista-de-compras",
     "resumo": "Uma lista para anotar o que comprar e riscar o que já foi para o carrinho.",
     "tabelas": ["itens(id, nome, comprado)"],
     "rotas": [

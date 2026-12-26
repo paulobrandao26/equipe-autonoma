@@ -50,6 +50,8 @@ Dê dois cliques em `3 - Colocar na nuvem.bat` (ou `python colocar_na_nuvem.py`)
 
 Os apps só vão ao ar quando o dono escreve `publicar` no grupo. Eles não têm login: quem tiver o endereço abre.
 
+Todo app pronto fica guardado em `apps/`, neste repositório privado, com o código, o plano, os testes e o relatório de segurança. A equipe consulta essa pasta: dá para pedir uma mudança em um app antigo ou um app novo parecido.
+
 ## Limites desta versão
 
 - Os apps têm uma tela, uma tabela, e não têm login.
