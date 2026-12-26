@@ -1,0 +1,37 @@
+# A máquina onde trabalha a equipe de estoque e compras. O aplicativo a liga quando há algo para decidir na loja.
+name: Equipe da loja
+on:
+  workflow_dispatch:
+    inputs:
+      conversa:
+        description: Número da conversa
+        required: true
+      tarefa:
+        description: atender (padrão) ou prova
+        default: atender
+run-name: Loja, ${{ inputs.tarefa }} na conversa ${{ inputs.conversa }}
+concurrency:
+  group: loja-${{ inputs.tarefa }}-${{ inputs.conversa }}
+permissions:
+  contents: read
+jobs:
+  loja:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -q -r requirements.txt
+      - run: python motor/loja.py --conversa "$CONVERSA" $([ "$TAREFA" = prova ] && echo --prova)
+        env:
+          CONVERSA: ${{ inputs.conversa }}
+          TAREFA: ${{ inputs.tarefa }}
+          GRUPO_URL: ${{ vars.GRUPO_URL }}
+          TOKEN_MOTOR: ${{ secrets.TOKEN_MOTOR }}
+          IA_CHAVE: ${{ secrets.IA_CHAVE }}

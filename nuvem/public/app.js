@@ -1,3 +1,5 @@
+import { buscarLoja, cartaoProposta, ligarLoja, temLoja } from './loja.js'
+
 const EQUIPE = {
   marta: ['Marta', 'tech lead'],
   bento: ['Bento', 'back-end'],
@@ -5,14 +7,28 @@ const EQUIPE = {
   teo: ['Téo', 'QA'],
   iris: ['Íris', 'segurança'],
   raul: ['Raul', 'DevOps'],
+  clara: ['Clara', 'gerente'],
+  davi: ['Davi', 'estoque'],
+  nina: ['Nina', 'compras'],
 }
-const EXEMPLOS = ['Quero uma lista de tarefas do dia', 'Quero um app para anotar meus gastos do mês']
+const GRUPOS = {
+  dev: {
+    equipe: ['marta', 'bento', 'lia', 'teo', 'iris', 'raul'], nova: 'Novo projeto', convite: 'Diga o que você quer que a equipe construa. A Marta divide o trabalho.',
+    exemplos: ['Quero uma lista de tarefas do dia', 'Quero um app para anotar meus gastos do mês'],
+  },
+  loja: {
+    equipe: ['clara', 'davi', 'nina'], nova: 'Nova conversa', convite: 'Pergunte sobre o estoque ou peça uma compra. A Clara responde.',
+    exemplos: ['Como está o estoque hoje?', 'Veja o que precisamos comprar'],
+  },
+}
 const VOLTA = 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3'
 const CERTO = 'm5 12.500 4.500 4.500L19 7.500'
 
-const $ = (id) => document.getElementById(id)
+export const $ = (id) => document.getElementById(id)
 const mensagens = new Map()
 const enviando = new Set() // o que o dono escreveu e o grupo ainda não confirmou
+let grupo = localStorage.getItem('grupo') === 'loja' ? 'loja' : 'dev'
+let vista = 'vitrine' // no grupo da loja: vitrine, painel ou equipe
 let filtro = null
 let atual = 0 // a conversa aberta
 let conversas = new Map()
@@ -20,13 +36,13 @@ let situacao = { quem: null }
 let ws
 let espera = 1000
 
-function criar(tag, dados = {}, ...filhos) {
+export function criar(tag, dados = {}, ...filhos) {
   const el = Object.assign(document.createElement(tag), dados)
   el.append(...filhos.filter(Boolean))
   return el
 }
 
-function desenho(caminho) {
+export function desenho(caminho) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('viewBox', '0 0 24 24')
   svg.setAttribute('aria-hidden', 'true')
@@ -37,9 +53,9 @@ function desenho(caminho) {
 }
 
 const retrato = (quem) => criar('img', { src: `fotos/${quem}.svg`, alt: '', width: 46, height: 46 })
-const nome = (quem) => (quem === 'dono' ? dono : EQUIPE[quem]?.[0] ?? quem)
+const nome = (quem) => (quem === 'dono' ? dono : quem === 'loja' ? 'Loja' : EQUIPE[quem]?.[0] ?? quem)
 
-async function pedir(caminho, opcoes) {
+export async function pedir(caminho, opcoes) {
   const r = await fetch(caminho, opcoes)
   const dados = await r.json().catch(() => ({}))
   if (r.status === 401 && $('entrada').hidden) mostrarEntrada()
@@ -48,8 +64,18 @@ async function pedir(caminho, opcoes) {
 }
 // Quase tudo é da conversa aberta; o número dela vai no endereço.
 const daqui = (caminho) => `${caminho}${caminho.includes('?') ? '&' : '?'}conversa=${atual}`
-const enviar = (caminho, corpo) =>
+export const enviar = (caminho, corpo) =>
   pedir(caminho, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+
+let apagarAviso
+export function avisar(texto) {
+  const el = $('aviso')
+  clearTimeout(apagarAviso)
+  el.hidePopover()
+  el.textContent = texto
+  el.showPopover() // fica por cima até das janelas abertas
+  apagarAviso = setTimeout(() => el.hidePopover(), 5000)
+}
 
 // ---------- entrada ----------
 const TEXTOS = {
@@ -192,6 +218,11 @@ function anexos(m) {
   }
   const link = tipo === 'entrega' && endereco(extra.endereco)
   if (link) partes.push(criar('a', { className: 'abrir', href: link, target: '_blank', rel: 'noopener', textContent: 'Abrir o app' }))
+  if (extra.lista?.length) {
+    partes.push(criar('details', {}, criar('summary', { textContent: 'Ver a análise' }),
+      criar('ul', {}, ...extra.lista.map((t) => criar('li', { textContent: t })))))
+  }
+  if (extra.propostas?.length) partes.push(...extra.propostas.map(cartaoProposta))
   partes.push(opcoes(m))
   return partes
 }
@@ -220,6 +251,7 @@ function irPara(id) {
 function linha(m, anterior) {
   const hora = new Date(m.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
   const relogio = criar('time', { className: 'hora', textContent: hora, dateTime: new Date(m.quando).toISOString() })
+  if (m.quem === 'loja') return criar('li', { className: 'evento', id: `m${m.id}` }, m.texto, relogio)
   if (m.quem === 'dono') return criar('li', { className: 'dono', id: `m${m.id}` }, criar('div', { className: 'balao' }, criar('p', { className: 'quem' }, criar('b', { textContent: dono }), ', dono'), m.texto, relogio), retrato('dono'))
   const [quem, papel] = EQUIPE[m.quem]
   const seguida = anterior?.quem === m.quem && anterior.para === m.para ? ' seguida' : ''
@@ -243,12 +275,23 @@ function desenharTudo() {
     lista.append(criar('li', { className: 'dono enviando' },
       criar('div', { className: 'balao' }, p.texto, criar('span', { className: 'hora', textContent: 'Enviando' })), retrato('dono')))
   }
+  desenharTrabalho()
   if (!mensagens.size && !enviando.size) {
-    lista.append(criar('li', { className: 'vazia' }, 'Diga o que você quer que a equipe construa. A Marta divide o trabalho.',
-      ...EXEMPLOS.map((e) => criar('button', { textContent: e, onclick: () => { $('texto').value = e; $('texto').focus() } }))))
+    lista.append(criar('li', { className: 'vazia' }, GRUPOS[grupo].convite,
+      ...GRUPOS[grupo].exemplos.map((e) => criar('button', { textContent: e, onclick: () => { $('texto').value = e; $('texto').focus() } }))))
   } else if (!visiveis.length && !enviando.size) {
     lista.append(criar('li', { className: 'vazia', textContent: `${nome(filtro)} ainda não falou no grupo.` }))
   }
+}
+
+// O trabalho à vista: as etapas que a equipe avisou de verdade, a de agora por último.
+let etapas = []
+function desenharTrabalho() {
+  document.querySelector('.trabalho')?.remove()
+  if (!situacao.quem || filtro || !EQUIPE[situacao.quem]) return
+  $('mensagens').append(criar('li', { className: 'fala trabalho' }, retrato(situacao.quem), criar('div', { className: 'balao' },
+    ...etapas.slice(-4, -1).map((e) => criar('p', { className: 'feita' }, desenho(CERTO), e)),
+    criar('p', { className: 'fazendo' }, `${nome(situacao.quem)} está ${situacao.fazendo}`, criar('i'), criar('i'), criar('i')))))
 }
 
 function receber(m) {
@@ -262,12 +305,13 @@ function receber(m) {
 }
 
 // ---------- equipe e situação ----------
-for (const quem of Object.keys(EQUIPE)) {
-  const botao = criar('button', { onclick: () => filtrar(quem) }, retrato(quem), criar('span', { textContent: EQUIPE[quem][0] }))
-  botao.dataset.quem = quem
-  botao.setAttribute('aria-pressed', 'false')
-  $('equipe').append(botao)
-  document.querySelector('.retratos').append(retrato(quem))
+function montarEquipe() {
+  $('equipe').replaceChildren(...GRUPOS[grupo].equipe.map((quem) => {
+    const botao = criar('button', { onclick: () => filtrar(quem) }, retrato(quem), criar('span', { textContent: EQUIPE[quem][0] }))
+    botao.dataset.quem = quem
+    botao.setAttribute('aria-pressed', 'false')
+    return botao
+  }))
 }
 
 function filtrar(quem) {
@@ -280,13 +324,18 @@ function filtrar(quem) {
 
 function mostrarSituacao(nova = situacao) {
   situacao = nova
+  const etapa = situacao.quem && `${nome(situacao.quem)} está ${situacao.fazendo}`
+  if (!etapa) etapas = []
+  else if (etapas.at(-1) !== etapa) etapas.push(etapa)
+  desenharTrabalho()
+  if (colado && etapa) descer()
   for (const b of $('equipe').children) {
     if (b.dataset.quem === situacao.quem) b.setAttribute('aria-current', 'true')
     else b.removeAttribute('aria-current')
   }
   if (filtro) $('situacao').textContent = `Só as conversas de ${nome(filtro)}, ${EQUIPE[filtro][1]}. Toque de novo para ver todas.`
   else if (situacao.quem) $('situacao').textContent = `${nome(situacao.quem)} está ${situacao.fazendo}`
-  else $('situacao').textContent = 'Equipe esperando a sua ordem'
+  else $('situacao').textContent = grupo === 'dev' ? 'Equipe esperando a sua ordem' : 'Equipe em espera'
   $('parar').hidden = !situacao.quem
 }
 
@@ -412,10 +461,11 @@ function desenharConversas() {
     ja[atual] = aberta.ultima.id
     localStorage.setItem('vistas', JSON.stringify(ja))
   }
+  $('nova-conversa').textContent = GRUPOS[grupo].nova
   const nova = (c) => c.id !== atual && c.ultima && c.ultima.quem !== 'dono' && c.ultima.id > (ja[c.id] ?? 0)
-  const lista = [...conversas.values()].sort((a, b) => b.quando - a.quando)
+  const lista = [...conversas.values()].filter((c) => c.grupo === grupo).sort((a, b) => b.quando - a.quando)
   $('lista-conversas').replaceChildren(...lista.map((c) => {
-    const estado = c.estado === 'trabalhando' ? `${nome(c.quem)} está ${c.fazendo}` : ESTADOS[c.estado]
+    const estado = c.estado === 'trabalhando' ? `${nome(c.quem)} está ${c.fazendo}` : grupo === 'loja' && c.estado === 'parado' ? 'Em dia' : ESTADOS[c.estado]
     const botao = criar('button', { onclick: () => trocarConversa(c.id) },
       criar('b', { textContent: c.nome }), nova(c) && criar('i', { title: 'Mensagem nova' }),
       criar('span', { className: `estado ${c.estado}`, textContent: estado }),
@@ -436,18 +486,28 @@ $('abrir-conversas').addEventListener('click', () => mostrarLateral(true))
 $('fechar-conversas').addEventListener('click', () => trocarConversa(atual))
 
 const rascunhos = new Map()
+const guardadas = new Map()
+function osso(largura) {
+  const barra = criar('i')
+  barra.style.width = `${largura}%`
+  return criar('li', { className: 'osso', ariaHidden: 'true' }, criar('b'), barra)
+}
 async function trocarConversa(id) {
   if (gravador) return // o áudio é da conversa em que começou
   mostrarLateral(false)
   if (id !== atual) {
     rascunhos.set(atual, $('texto').value)
+    guardadas.set(atual, new Map(mensagens))
     atual = id
-    localStorage.setItem('conversa', id)
+    localStorage.setItem(`conversa:${grupo}`, id)
     $('texto').value = rascunhos.get(id) ?? ''
     mensagens.clear()
     enviando.clear()
+    guardadas.get(id)?.forEach((m) => mensagens.set(m.id, m)) // já vista antes: aparece na hora
     if (filtro) filtrar(filtro)
-    desenharTudo()
+    etapas = []
+    if (mensagens.size) desenharTudo()
+    else if (conversas.get(id)?.ultima) $('mensagens').replaceChildren(...[70, 45, 60].map((l) => osso(l)))
     mostrarSituacao({ quem: null })
   }
   await atualizar().catch((erro) => { $('situacao').textContent = erro.message })
@@ -455,7 +515,7 @@ async function trocarConversa(id) {
 }
 $('nova-conversa').addEventListener('click', async () => {
   try {
-    const { id } = await enviar('/api/conversas', {})
+    const { id } = await enviar(`/api/conversas?grupo=${grupo}`, {})
     await trocarConversa(id)
     $('texto').focus()
   } catch (erro) {
@@ -463,6 +523,66 @@ $('nova-conversa').addEventListener('click', async () => {
     $('situacao').textContent = erro.message
   }
 })
+
+// ---------- grupos ----------
+function vestir() {
+  $('grupo').classList.toggle('g-dev', grupo === 'dev')
+  $('grupo').classList.toggle('g-loja', grupo === 'loja')
+  for (const v of ['vitrine', 'painel', 'equipe']) $('grupo').classList.toggle(`v-${v}`, v === vista)
+  for (const b of $('grupos').children) b.dataset.grupo === grupo ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')
+  for (const b of $('abas').children) b.dataset.vista === vista ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')
+  $('texto').placeholder = `Fale com a ${EQUIPE[GRUPOS[grupo].equipe[0]][0]}`
+  document.title = grupo === 'dev' ? 'Devs Agentes' : 'Estoque e compras, Devs Agentes'
+}
+
+const larga = matchMedia('(min-width: 75rem)')
+export function trocarVista(nova) {
+  vista = larga.matches && nova === 'equipe' ? 'vitrine' : nova // na tela larga a equipe já está ao lado
+  vestir()
+  $('loja').scrollTop = 0
+  if (vista === 'equipe') descer()
+}
+larga.addEventListener('change', () => trocarVista(vista))
+
+// Arremesso: no celular, um movimento rápido para o lado troca de aba, e a tela segue com inércia. Os botões continuam valendo.
+let dedo = null
+$('grupo').addEventListener('touchstart', (e) => {
+  const rola = e.target.closest('table, pre, textarea, input')
+  dedo = grupo === 'loja' && !larga.matches && !rola && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, quando: e.timeStamp } : null
+}, { passive: true })
+$('grupo').addEventListener('touchend', (e) => {
+  if (!dedo) return
+  const x = e.changedTouches[0].clientX - dedo.x, y = e.changedTouches[0].clientY - dedo.y
+  const rapido = Math.abs(x) / (e.timeStamp - dedo.quando) > 0.35
+  dedo = null
+  if (!rapido || Math.abs(x) < 50 || Math.abs(x) < Math.abs(y) * 2) return
+  const abas = ['vitrine', 'painel', 'equipe']
+  const nova = abas[abas.indexOf(vista) + (x < 0 ? 1 : -1)]
+  if (!nova) return
+  trocarVista(nova)
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const parte = nova === 'equipe' ? $('aberta') : $('loja')
+  parte.animate([{ transform: `translateX(${x < 0 ? 60 : -60}px)`, opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.15, 1.1, .3, 1)' })
+}, { passive: true })
+
+const daVez = () => {
+  const lista = [...conversas.values()].filter((c) => c.grupo === grupo).sort((a, b) => b.quando - a.quando)
+  const ultima = Number(localStorage.getItem(`conversa:${grupo}`))
+  return lista.some((c) => c.id === ultima) ? ultima : lista[0].id
+}
+
+for (const b of $('grupos').children) {
+  b.addEventListener('click', async () => {
+    if (b.dataset.grupo === grupo || gravador) return
+    if (filtro) filtrar(filtro)
+    grupo = b.dataset.grupo
+    localStorage.setItem('grupo', grupo)
+    vestir()
+    montarEquipe()
+    if (grupo === 'loja') buscarLoja().then(desenharTudo)
+    await trocarConversa(daVez())
+  })
+}
 
 // ---------- projetos ----------
 function cartao(p) {
@@ -474,7 +594,7 @@ function cartao(p) {
 }
 $('abrir-projetos').addEventListener('click', async () => {
   const lista = $('lista-projetos')
-  lista.replaceChildren(criar('li', { textContent: 'Abrindo' }))
+  lista.replaceChildren(...[50, 65, 40].map(osso))
   $('projetos').showModal()
   try {
     const projetos = await pedir('/api/projetos')
@@ -503,7 +623,7 @@ async function atualizar() {
 // Uma atualização do grupo derruba a ligação. Ao voltar, a página se recarrega se o programa mudou.
 let versao
 async function conferirVersao() {
-  const etag = (await fetch('app.js', { method: 'HEAD', cache: 'no-cache' })).headers.get('ETag')
+  const etag = (await Promise.all(['app.js', 'loja.js', 'estilo.css'].map((a) => fetch(a, { method: 'HEAD', cache: 'no-cache' })))).map((r) => r.headers.get('ETag')).join()
   if (versao && etag && etag !== versao && !gravador && !$('texto').value && !enviando.size) location.reload()
   versao ??= etag
 }
@@ -511,12 +631,13 @@ async function conferirVersao() {
 function ligar() {
   ws?.close()
   const este = (ws = new WebSocket(`${location.origin.replace('http', 'ws')}/ws`))
-  este.onopen = () => { espera = 1000; atualizar().catch(() => {}); conferirVersao().catch(() => {}) } // pega o que chegou enquanto estava fora
+  este.onopen = () => { espera = 1000; if (grupo === 'loja') buscarLoja(); atualizar().catch(() => {}); conferirVersao().catch(() => {}) } // pega o que chegou enquanto estava fora
   este.onmessage = ({ data }) => {
     if (data === 'oi') return
     const novidade = JSON.parse(data)
     if (novidade.mensagem) receber(novidade.mensagem)
     if (novidade.situacao?.conversa === atual) mostrarSituacao(novidade.situacao)
+    if (novidade.loja && (grupo === 'loja' || temLoja())) buscarLoja().then(() => grupo === 'loja' && desenharTudo())
     if (novidade.conversa) {
       conversas.set(novidade.conversa.id, novidade.conversa)
       desenharConversas()
@@ -543,10 +664,12 @@ async function abrir() {
     acesso = await pedir('/api/acesso')
     if (!acesso.entrou) return mostrarEntrada()
     dono = acesso.nome.split(' ')[0]
-    const lista = await pedir('/api/conversas') // a mais recente vem primeiro
-    const ultima = Number(localStorage.getItem('conversa'))
-    atual = lista.some((c) => c.id === ultima) ? ultima : lista[0].id
-    await atualizar()
+    conversas = new Map((await pedir('/api/conversas')).map((c) => [c.id, c]))
+    vestir()
+    montarEquipe()
+    atual = daVez()
+    await Promise.all([atualizar(), grupo === 'loja' && buscarLoja()])
+    desenharTudo()
   } catch (erro) {
     if ($('entrada').hidden) {
       mostrarEntrada()
@@ -560,4 +683,5 @@ async function abrir() {
   descer()
   ligar()
 }
+ligarLoja()
 abrir()

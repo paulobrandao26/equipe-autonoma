@@ -41,7 +41,7 @@ class Grupo:
         """As últimas falas entre a Marta e o dono, para ela entender um "sim"."""
         falas = self._enviar("GET", "/api/mensagens", params={"depois": max(0, self.ultima_ordem - 300)}).json()["mensagens"]
         nossas = [m for m in falas if m["id"] < self.ultima_ordem and (m["quem"] == "dono" or m["para"] == "dono")]
-        return "\n".join(f"{'Dono' if m['quem'] == 'dono' else 'Marta'}: {m['texto'][:300]}" for m in nossas[-6:]) or "Nada ainda."
+        return "\n".join(f"{m['quem'].capitalize()}: {m['texto'][:300]}" for m in nossas[-6:]) or "Nada ainda."
 
     def tem_ordem(self) -> bool:
         return bool(self._enviar("GET", "/api/ordens").json())

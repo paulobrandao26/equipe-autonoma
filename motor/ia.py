@@ -55,6 +55,7 @@ class Ia:
         self.avisar_espera = avisar_espera
         self.cliente = cliente or httpx.Client(timeout=300)
         self.sem_cota: set[str] = set()
+        self.uso = {"pedidos": 0, "entrada": 0, "saida": 0}  # o que a IA gastou, para medir o custo
         chave = os.getenv("IA_CHAVE", "")
         if not chave and "localhost" not in self.url and "127.0.0.1" not in self.url:
             raise IaIndisponivel("Falta a IA_CHAVE no arquivo .env.")
@@ -109,6 +110,8 @@ class Ia:
                     ultimo_erro = f"erro {r.status_code} da IA: {r.text[:200]}"
                     time.sleep(2)
                     continue
+                gasto = r.json().get("usage") or {}
+                self.uso = {"pedidos": self.uso["pedidos"] + 1, "entrada": self.uso["entrada"] + gasto.get("prompt_tokens", 0), "saida": self.uso["saida"] + gasto.get("completion_tokens", 0)}
                 try:
                     resposta = json.loads(r.json()["choices"][0]["message"]["content"])
                     if isinstance(resposta, dict) and all(campo in resposta for campo in formato["required"]):

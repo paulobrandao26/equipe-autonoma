@@ -3,8 +3,10 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "public", "run_worker_first": ["/api/*", "/ws"] },
-  "durable_objects": { "bindings": [{ "name": "GRUPO", "class_name": "Grupo" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Grupo"] }],
+  "durable_objects": { "bindings": [{ "name": "GRUPO", "class_name": "Grupo" }, { "name": "LOJA", "class_name": "Loja" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Grupo"] }, { "tag": "v2", "new_sqlite_classes": ["Loja"] }],
+  // 11h UTC = 8h de Brasília: a loja anda um dia
+  "triggers": { "crons": ["0 11 * * *"] },
   // Transforma o áudio do dono em texto (Whisper). Cota grátis diária da Cloudflare.
   "ai": { "binding": "AI", "remote": true },
   // Quem acorda a equipe na nuvem. Vazio = a equipe roda no computador do dono.
