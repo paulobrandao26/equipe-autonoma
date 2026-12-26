@@ -183,7 +183,8 @@ class Equipe:
         novo = plano["novo"] or not antes
         if novo and self.estante:
             livre, n = plano["apelido"], 2
-            while self.estante.tem(livre):  # app novo nunca ocupa a pasta nem o endereço de outro
+            ocupados = self.grupo.apelidos_em_uso()
+            while self.estante.tem(livre) or livre in ocupados:  # app novo nunca ocupa a pasta nem o endereço de outro
                 livre, n = f"{plano['apelido']}-{n}", n + 1
             plano["apelido"] = livre
         self.grupo.dizer("marta", plano["mensagem"], tipo="plano", para="dono", plano={k: plano[k] for k in ("nome", "resumo", "criterios")})

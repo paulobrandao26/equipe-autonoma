@@ -82,6 +82,10 @@ test('a lista de projetos: a equipe grava, o dono lê e não altera', async () =
   assert.equal((await pedir('PUT', '/api/projetos', { ...cookie, corpo: [] })).status, 404)
   assert.equal((await pedir('PUT', '/api/projetos', { ...motor, corpo: feitos })).status, 200)
   assert.deepEqual(await (await pedir('GET', '/api/projetos', cookie)).json(), feitos)
+  await pedir('PUT', '/api/projetos', { ...motor, corpo: [{ nome: 'Clima', codigo: 'https://github.com/y', endereco: 'https://y' }] })
+  await pedir('PUT', '/api/projetos', { ...motor, corpo: [{ nome: 'Clima 2', codigo: 'https://github.com/y', endereco: '' }] })
+  const juntos = await (await pedir('GET', '/api/projetos', cookie)).json() // uma equipe não apaga o que a outra mandou
+  assert.deepEqual(juntos.map((p) => [p.nome, p.endereco]), [['Lista', ''], ['Clima 2', 'https://y']])
 })
 
 test('quem já tinha entrado com o código faz o cadastro sem ele, mas não lê o grupo', async () => {
@@ -91,6 +95,25 @@ test('quem já tinha entrado com o código faz o cadastro sem ele, mas não lê 
   const antiga = { Cookie: `sessao=${ate}.${assinatura}` }
   assert.equal((await pedir('GET', '/api/mensagens', antiga)).status, 401)
   assert.equal((await pedir('POST', '/api/cadastrar', { ...antiga, corpo: { nome: 'x', chave: CHAVE, sal: SAL } })).status, 409) // já há conta
+})
+
+test('cada conversa tem as suas mensagens, ordens, projeto e situação', async () => {
+  const { id } = await (await pedir('POST', '/api/conversas', { ...cookie, corpo: {} })).json()
+  assert.equal((await (await pedir('POST', '/api/conversas', { ...cookie, corpo: {} })).json()).id, id) // a vazia é reaproveitada
+  assert.equal((await pedir('POST', '/api/conversas', { ...motor, corpo: {} })).status, 403)
+  await pedir('POST', `/api/mensagens?conversa=${id}`, { ...cookie, corpo: { texto: 'Quero ver o clima' } })
+  const textos = async (c) => (await (await pedir('GET', `/api/mensagens?conversa=${c}`, cookie)).json()).mensagens.map((m) => m.texto)
+  assert.deepEqual(await textos(id), ['Quero ver o clima'])
+  assert.ok(!(await textos(1)).includes('Quero ver o clima'))
+  assert.deepEqual(await (await pedir('GET', '/api/ordens?conversa=1', motor)).json(), [])
+  assert.equal((await (await pedir('GET', `/api/ordens?conversa=${id}`, motor)).json()).length, 1)
+
+  await pedir('PUT', `/api/projeto?conversa=${id}`, { ...motor, corpo: { plano: { nome: 'Clima', apelido: 'clima' }, arquivos: { 'api.js': 'dois' } } })
+  await pedir('PUT', `/api/situacao?conversa=${id}`, { ...motor, corpo: { quem: 'bento', fazendo: 'x' } })
+  assert.equal((await pedir('GET', '/api/arquivos/api.js?conversa=1', cookie)).status, 404)
+  const lista = await (await pedir('GET', '/api/conversas', cookie)).json()
+  assert.deepEqual(lista.map((c) => [c.id, c.nome, c.estado]), [[id, 'Clima', 'trabalhando'], [1, 'Novo projeto', 'parado']])
+  assert.equal((await pedir('GET', '/api/mensagens?conversa=99', cookie)).status, 404)
 })
 
 test('trocar a senha pede o código e derruba as sessões; sair encerra a sua', async () => {

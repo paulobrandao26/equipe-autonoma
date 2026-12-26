@@ -29,9 +29,16 @@
 </form>
 
 <div id="grupo" hidden>
+  <aside id="lateral" aria-label="Conversas">
+    <header><h2>Conversas</h2><button id="fechar-conversas">Voltar</button></header>
+    <button id="nova-conversa">Novo projeto</button>
+    <ul id="lista-conversas"></ul>
+  </aside>
+  <div id="aberta">
   <header>
-    <div id="topo"><b>Devs Agentes</b><span><button id="abrir-projetos">Projetos</button> <button id="sair">Sair</button></span></div>
+    <div id="topo"><button id="abrir-conversas">Conversas<i id="novidades" hidden></i></button><b>Devs Agentes</b><span><button id="abrir-projetos">Projetos</button> <button id="sair">Sair</button></span></div>
     <nav id="equipe" aria-label="Filtrar por pessoa"></nav>
+    <h1 id="nome-conversa"></h1>
     <p id="situacao" role="status"></p>
     <button id="parar" hidden>Parar o trabalho</button>
   </header>
@@ -43,6 +50,7 @@
     <button type="button" id="microfone" aria-label="Gravar áudio" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></button>
     <button id="enviar" aria-label="Enviar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.500 11 12 4.500l6.500 6.500"/></svg></button>
   </form>
+  </div>
 </div>
 
 <dialog id="arquivo" class="painel" aria-labelledby="nome-arquivo">

@@ -31,6 +31,9 @@ class GrupoFalso:
         self.falas.append((quem, tipo, para, texto))
         self.extras.append(extra)
 
+    def apelidos_em_uso(self):
+        return set()
+
     def conversa(self):
         return "Marta: Quer fundo azul?"
 
@@ -141,7 +144,7 @@ def test_pare_vale_entre_dois_passos():
             fila[:] = [o for o in fila if o["id"] > ate]
         return httpx.Response(200, json=list(fila))
 
-    grupo = Grupo(httpx.Client(base_url="http://grupo", transport=httpx.MockTransport(nuvem)))
+    grupo = Grupo(cliente=httpx.Client(base_url="http://grupo", transport=httpx.MockTransport(nuvem)))
     assert grupo.ordens_novas() == ["Quero uma lista"]
     assert not grupo.mandou_parar()
     fila.append({"id": 2, "texto": "Pare!"})
@@ -394,3 +397,12 @@ def test_marta_nunca_responde_so_nao_sei():
 
     grupo = GrupoFalso(["Quanto custa?"])
     assert Equipe(Seca(), grupo, None).ordens({}) == [] and "Posso dizer" in grupo.falas[-1][3]
+
+
+def test_esperar_a_vez_na_cota_nao_e_erro(monkeypatch):
+    monkeypatch.setenv("IA_CHAVE", "x")
+    dormidas = []
+    monkeypatch.setattr(modulo_ia.time, "sleep", dormidas.append)
+    respostas = [httpx.Response(429, headers={"retry-after": "20"})] * 15 + [httpx.Response(200, json={"choices": [{"message": {"content": '{"a": "ok"}'}}]})]
+    ia = modulo_ia.Ia(cliente=httpx.Client(transport=httpx.MockTransport(lambda _: respostas.pop(0))))
+    assert ia.pedir("marta", "s", "m", modulo_ia.objeto(a=modulo_ia.TEXTO)) == {"a": "ok"} and len(dormidas) == 15

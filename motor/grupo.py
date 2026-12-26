@@ -9,10 +9,12 @@ PARAR = re.compile(r"^\s*(pare|parar|para tudo|stop)\s*[.!]*\s*$", re.I)
 
 
 class Grupo:
-    def __init__(self, cliente: httpx.Client | None = None):
+    def __init__(self, conversa: int = 1, cliente: httpx.Client | None = None):
+        self.numero = conversa
         self.cliente = cliente or httpx.Client(
             base_url=os.getenv("GRUPO_URL", "http://127.0.0.1:8787"),
             headers={"Authorization": f"Bearer {os.environ['TOKEN_MOTOR']}"},
+            params={"conversa": conversa},  # cada projeto tem a sua conversa, e uma não enxerga a outra
             timeout=30,
             transport=httpx.HTTPTransport(retries=3),
         )
@@ -37,9 +39,12 @@ class Grupo:
 
     def conversa(self) -> str:
         """As últimas falas entre a Marta e o dono, para ela entender um "sim"."""
-        falas = self._enviar("GET", "/api/mensagens", params={"depois": max(0, self.ultima_ordem - 60)}).json()["mensagens"]
+        falas = self._enviar("GET", "/api/mensagens", params={"depois": max(0, self.ultima_ordem - 300)}).json()["mensagens"]
         nossas = [m for m in falas if m["id"] < self.ultima_ordem and (m["quem"] == "dono" or m["para"] == "dono")]
         return "\n".join(f"{'Dono' if m['quem'] == 'dono' else 'Marta'}: {m['texto'][:300]}" for m in nossas[-6:]) or "Nada ainda."
+
+    def tem_ordem(self) -> bool:
+        return bool(self._enviar("GET", "/api/ordens").json())
 
     def ordens_novas(self) -> list[str]:
         ordens = self._enviar("GET", "/api/ordens").json()
@@ -61,6 +66,13 @@ class Grupo:
 
     def projeto(self) -> dict:
         return self._enviar("GET", "/api/projeto").json()
+
+    def conversas(self) -> list[dict]:
+        return self._enviar("GET", "/api/conversas").json()
+
+    def apelidos_em_uso(self) -> set[str]:
+        """Apps que outras conversas estão fazendo agora e ainda não chegaram à estante."""
+        return {c["apelido"] for c in self.conversas() if c["id"] != self.numero}
 
     def mostrar_projetos(self, projetos: list[dict]) -> None:
         self._enviar("PUT", "/api/projetos", json=projetos)

@@ -8,7 +8,8 @@ const SEM_SINAL = 12 * 60_000 // a equipe avisa a cada passo; mais que isso sem 
 const ACORDANDO = 3 * 60_000
 const ERROS_POR_IP = 8 // por 15 minutos
 const ERROS_NO_TOTAL = 60
-const FOTOS_GUARDADAS = 40
+const FOTOS_GUARDADAS = 120
+const CONVERSAS_MAXIMO = 200
 
 // Dizer os nomes antes ajuda o Whisper a escrevê-los certo.
 const VOCABULARIO = 'Mensagem do dono para a equipe de aplicativos: Marta, Bento, Lia, Téo, Íris e Raul. Publicar, não publicar, aplicativo, app, tela, botão, lista, login, API.'
@@ -119,17 +120,27 @@ export default {
     const quem = await quemPede(request, env, grupo)
     if (!quem) return json({ erro: 'Entre com seu usuário e senha.' }, 401)
 
+    // Cada projeto tem a sua conversa. Tudo abaixo vale só para a conversa pedida.
+    if (rota === 'GET /api/conversas') return json(await grupo.conversas())
+    if (rota === 'POST /api/conversas') {
+      if (quem !== 'dono') return json({ erro: 'Só o dono.' }, 403)
+      const id = await grupo.novaConversa()
+      return id ? json({ id }, 201) : json({ erro: 'Já há conversas demais.' }, 409)
+    }
+    const conversa = Number(url.searchParams.get('conversa') ?? 1)
+    if (url.pathname !== '/ws' && !(await grupo.temConversa(conversa))) return json({ erro: 'Esta conversa não existe.' }, 404)
+
     if (rota === 'GET /ws') return quem === 'dono' ? grupo.fetch(request) : json({ erro: 'Só o dono.' }, 403)
-    if (rota === 'GET /api/mensagens') return json(await grupo.historico(Number(url.searchParams.get('depois')) || 0))
+    if (rota === 'GET /api/mensagens') return json(await grupo.historico(conversa, Number(url.searchParams.get('depois')) || 0))
     if (rota === 'POST /api/mensagens') {
       const m = await request.json().catch(() => null)
       const texto = typeof m?.texto === 'string' ? m.texto.trim().slice(0, 2000) : ''
       if (!texto) return json({ erro: 'Escreva uma mensagem.' }, 400)
-      if (quem === 'dono') return json(await grupo.ordem(texto), 201)
+      if (quem === 'dono') return json(await grupo.ordem(conversa, texto), 201)
       if (!AGENTES.includes(m.quem) || !TIPOS.includes(m.tipo)) return json({ erro: 'Mensagem inválida.' }, 400)
       const extra = JSON.stringify(m.extra ?? {})
       if (extra.length > 20_000) return json({ erro: 'Grande demais.' }, 413)
-      return json(await grupo.anotar({ quem: m.quem, texto, tipo: m.tipo, para: m.para ?? null, extra }), 201)
+      return json(await grupo.anotar({ conversa, quem: m.quem, texto, tipo: m.tipo, para: m.para ?? null, extra }), 201)
     }
     if (rota === 'GET /api/projetos') return json(JSON.parse(await grupo.ler('projetos', '[]')))
     if (rota === 'POST /api/audio') {
@@ -156,7 +167,7 @@ export default {
     }
     const [, arquivo] = url.pathname.match(/^\/api\/arquivos\/([a-z.]+)$/) ?? []
     if (arquivo && request.method === 'GET') {
-      const projeto = JSON.parse(await grupo.ler('projeto', '{}'))
+      const projeto = JSON.parse(await grupo.ler(`projeto:${conversa}`, '{}'))
       const texto = Object.hasOwn(projeto.arquivos ?? {}, arquivo) ? projeto.arquivos[arquivo] : null
       return texto === null ? json({ erro: 'Este arquivo ainda não existe.' }, 404) : json({ texto })
     }
@@ -165,7 +176,7 @@ export default {
       if (rota === 'PUT /api/situacao') {
         const { quem: agente, fazendo } = await request.json()
         if (agente !== null && !AGENTES.includes(agente)) return json({ erro: 'Agente desconhecido.' }, 400)
-        await grupo.mudarSituacao(agente, String(fazendo ?? '').slice(0, 120))
+        await grupo.mudarSituacao(conversa, agente, String(fazendo ?? '').slice(0, 120))
         return json({ ok: true })
       }
       if (rota === 'POST /api/fotos') {
@@ -173,17 +184,21 @@ export default {
         if (dados.byteLength > 1_500_000) return json({ erro: 'Foto grande demais.' }, 413)
         return json({ id: await grupo.guardarFoto(dados) }, 201)
       }
-      if (rota === 'GET /api/ordens') return json(await grupo.ordens())
+      if (rota === 'GET /api/ordens') return json(await grupo.ordens(conversa))
       if (rota === 'PUT /api/ordens') {
-        await grupo.ordensLidas(Number((await request.json()).ate) || 0)
+        await grupo.ordensLidas(conversa, Number((await request.json()).ate) || 0)
         return json({ ok: true })
       }
-      if (rota === 'GET /api/projeto') return json(JSON.parse(await grupo.ler('projeto', '{}')))
-      if (rota === 'PUT /api/projeto' || rota === 'PUT /api/projetos') {
+      if (rota === 'GET /api/projeto') return json(JSON.parse(await grupo.ler(`projeto:${conversa}`, '{}')))
+      if (rota === 'PUT /api/projetos') {
+        await grupo.juntarProjetos(await request.json())
+        return json({ ok: true })
+      }
+      if (rota === 'PUT /api/projeto') {
         const texto = await request.text()
         if (texto.length > 500_000) return json({ erro: 'Projeto grande demais.' }, 413)
         JSON.parse(texto)
-        await grupo.gravar(url.pathname.slice(5), texto)
+        await grupo.guardarProjeto(conversa, texto)
         return json({ ok: true })
       }
     }
@@ -202,7 +217,76 @@ export class Grupo extends DurableObject {
     this.sql('CREATE TABLE IF NOT EXISTS guardado (chave TEXT PRIMARY KEY, valor TEXT NOT NULL)')
     this.sql('CREATE TABLE IF NOT EXISTS sessoes (resumo TEXT PRIMARY KEY, ate INTEGER NOT NULL)')
     this.sql('CREATE TABLE IF NOT EXISTS erros (ip TEXT NOT NULL, quando INTEGER NOT NULL)')
+    this.sql('CREATE TABLE IF NOT EXISTS conversas (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT NOT NULL, criada_em INTEGER NOT NULL)')
+    this.separarPorConversa()
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('oi', 'oi'))
+  }
+
+  // Antes havia uma conversa só. Ela vira a conversa 1, com tudo o que já tinha.
+  separarPorConversa() {
+    if (this.sql("SELECT 1 FROM pragma_table_info('mensagens') WHERE name = 'conversa'").length) return
+    this.ctx.storage.transactionSync(() => {
+      this.sql('ALTER TABLE mensagens ADD COLUMN conversa INTEGER NOT NULL DEFAULT 1')
+      this.sql('CREATE INDEX mensagens_da_conversa ON mensagens (conversa, id)')
+      const nome = JSON.parse(this.ler('projeto', '{}')).plano?.nome ?? 'Novo projeto'
+      this.sql('INSERT INTO conversas (id, nome, criada_em) VALUES (1, ?, ?)', nome, Date.now())
+      for (const chave of ['projeto', 'situacao', 'ordem_lida', 'acordada_em']) {
+        this.sql('UPDATE guardado SET chave = ? WHERE chave = ?', `${chave}:1`, chave)
+      }
+    })
+  }
+
+  // ---------- conversas ----------
+  temConversa(id) {
+    return this.sql('SELECT 1 FROM conversas WHERE id = ?', id).length > 0
+  }
+
+  novaConversa() {
+    // Uma conversa que ainda está vazia serve: não acumula "Novo projeto" na lista.
+    const [vazia] = this.sql('SELECT id FROM conversas WHERE id NOT IN (SELECT conversa FROM mensagens) LIMIT 1')
+    if (vazia) return vazia.id
+    if (this.sql('SELECT COUNT(*) AS n FROM conversas')[0].n >= CONVERSAS_MAXIMO) return null
+    const [{ id }] = this.sql('INSERT INTO conversas (nome, criada_em) VALUES (?, ?) RETURNING id', 'Novo projeto', Date.now())
+    return id
+  }
+
+  conversas() {
+    return this.sql('SELECT * FROM conversas').map((c) => this.resumir(c)).sort((a, b) => b.quando - a.quando)
+  }
+
+  resumir(c) {
+    const [ultima] = this.sql('SELECT id, quem, texto, tipo, para, extra, quando FROM mensagens WHERE conversa = ? ORDER BY id DESC LIMIT 1', c.id)
+    const projeto = JSON.parse(this.ler(`projeto:${c.id}`, '{}'))
+    const agora = this.situacao(c.id)
+    const pergunta = ultima?.quem !== 'dono' && ultima?.para === 'dono' && (ultima.tipo === 'ajuda' || JSON.parse(ultima.extra).opcoes?.length)
+    let estado = 'parado'
+    if (!ultima) estado = 'novo'
+    else if (agora.quem) estado = 'trabalhando'
+    else if (this.acordando(c.id)) estado = 'acordando'
+    else if (pergunta) estado = 'esperando'
+    else if (projeto.fim === 'entregue') estado = projeto.endereco ? 'no_ar' : 'pronto'
+    return {
+      id: c.id, nome: c.nome, estado, quem: agora.quem, fazendo: agora.fazendo ?? '', apelido: projeto.plano?.apelido ?? '',
+      ultima: ultima ? { id: ultima.id, quem: ultima.quem, texto: ultima.texto.slice(0, 120) } : null, quando: ultima?.quando ?? c.criada_em,
+    }
+  }
+
+  guardarProjeto(conversa, texto) {
+    this.gravar(`projeto:${conversa}`, texto)
+    const nome = JSON.parse(texto).plano?.nome
+    if (!nome) return
+    this.sql('UPDATE conversas SET nome = ? WHERE id = ? AND nome <> ?', nome.slice(0, 60), conversa, nome.slice(0, 60))
+    this.avisarConversa(conversa)
+  }
+
+  // Duas equipes podem terminar juntas: cada uma acrescenta o que sabe, sem apagar o que a outra mandou.
+  juntarProjetos(novos) {
+    const todos = new Map(JSON.parse(this.ler('projetos', '[]')).map((p) => [p.codigo || p.nome, p]))
+    for (const p of novos) {
+      const velho = todos.get(p.codigo || p.nome)
+      todos.set(p.codigo || p.nome, { ...p, endereco: p.endereco || velho?.endereco || '' })
+    }
+    this.gravar('projetos', JSON.stringify([...todos.values()].sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))))
   }
 
   ler(chave, padrao) {
@@ -214,52 +298,58 @@ export class Grupo extends DurableObject {
   }
 
   // ---------- conversa ----------
-  anotar({ quem, texto, tipo, para = null, extra = '{}' }) {
+  anotar({ conversa, quem, texto, tipo, para = null, extra = '{}' }) {
     const [linha] = this.sql(
-      'INSERT INTO mensagens (quem, texto, tipo, para, extra, quando) VALUES (?, ?, ?, ?, ?, ?) RETURNING *',
-      quem, texto, tipo, para, extra, Date.now(),
+      'INSERT INTO mensagens (conversa, quem, texto, tipo, para, extra, quando) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *',
+      conversa, quem, texto, tipo, para, extra, Date.now(),
     )
     const mensagem = { ...linha, extra: JSON.parse(linha.extra) }
     this.avisar({ mensagem })
+    this.avisarConversa(conversa)
     return mensagem
   }
 
-  historico(depois) {
-    const linhas = this.sql('SELECT * FROM (SELECT * FROM mensagens WHERE id > ? ORDER BY id DESC LIMIT 300) ORDER BY id', depois)
-    return { mensagens: linhas.map((m) => ({ ...m, extra: JSON.parse(m.extra) })), situacao: this.situacao() }
+  historico(conversa, depois) {
+    const linhas = this.sql('SELECT * FROM (SELECT * FROM mensagens WHERE conversa = ? AND id > ? ORDER BY id DESC LIMIT 300) ORDER BY id', conversa, depois)
+    return { mensagens: linhas.map((m) => ({ ...m, extra: JSON.parse(m.extra) })), situacao: this.situacao(conversa) }
   }
 
-  async ordem(texto) {
-    const mensagem = this.anotar({ quem: 'dono', texto, tipo: 'ordem' })
-    await this.acordar()
+  async ordem(conversa, texto) {
+    const mensagem = this.anotar({ conversa, quem: 'dono', texto, tipo: 'ordem' })
+    await this.acordar(conversa)
     return mensagem
   }
 
-  ordens() {
-    return this.sql("SELECT id, texto FROM mensagens WHERE quem = 'dono' AND id > ? ORDER BY id", Number(this.ler('ordem_lida', 0)))
+  ordens(conversa) {
+    return this.sql("SELECT id, texto FROM mensagens WHERE conversa = ? AND quem = 'dono' AND id > ? ORDER BY id", conversa, Number(this.ler(`ordem_lida:${conversa}`, 0)))
   }
 
-  ordensLidas(ate) {
-    this.gravar('ordem_lida', Math.max(ate, Number(this.ler('ordem_lida', 0))))
+  ordensLidas(conversa, ate) {
+    this.gravar(`ordem_lida:${conversa}`, Math.max(ate, Number(this.ler(`ordem_lida:${conversa}`, 0))))
   }
 
   // ---------- quem está trabalhando ----------
-  situacao() {
-    const s = JSON.parse(this.ler('situacao', '{"quem":null}'))
+  situacao(conversa) {
+    const s = JSON.parse(this.ler(`situacao:${conversa}`, '{"quem":null}'))
     return s.quem && Date.now() - s.quando < SEM_SINAL ? s : { quem: null }
   }
 
-  mudarSituacao(quem, fazendo) {
-    const situacao = { quem, fazendo, quando: Date.now() }
-    this.gravar('situacao', JSON.stringify(situacao))
-    if (!quem) this.gravar('acordada_em', 0)
-    this.avisar({ situacao })
+  acordando(conversa) {
+    return Date.now() - Number(this.ler(`acordada_em:${conversa}`, 0)) < ACORDANDO
   }
 
-  async acordar() {
+  mudarSituacao(conversa, quem, fazendo) {
+    const situacao = { quem, fazendo, quando: Date.now() }
+    this.gravar(`situacao:${conversa}`, JSON.stringify(situacao))
+    if (!quem) this.gravar(`acordada_em:${conversa}`, 0)
+    this.avisar({ situacao: { ...situacao, conversa } })
+    this.avisarConversa(conversa)
+  }
+
+  async acordar(conversa) {
     if (!this.env.GITHUB_REPO || !this.env.GITHUB_TOKEN) return
-    if (this.situacao().quem || Date.now() - Number(this.ler('acordada_em', 0)) < ACORDANDO) return
-    this.gravar('acordada_em', Date.now())
+    if (this.situacao(conversa).quem || this.acordando(conversa)) return
+    this.gravar(`acordada_em:${conversa}`, Date.now())
     const r = await fetch(`https://api.github.com/repos/${this.env.GITHUB_REPO}/actions/workflows/equipe.yml/dispatches`, {
       method: 'POST',
       headers: {
@@ -267,11 +357,14 @@ export class Grupo extends DurableObject {
         Accept: 'application/vnd.github+json',
         'User-Agent': 'equipe-autonoma',
       },
-      body: JSON.stringify({ ref: 'main' }),
+      body: JSON.stringify({ ref: 'main', inputs: { conversa: String(conversa) } }),
     }).catch(() => null)
-    if (r?.ok) return this.avisar({ situacao: { quem: 'marta', fazendo: 'acordando a equipe. Leva cerca de um minuto' } })
-    this.gravar('acordada_em', 0)
-    this.anotar({ quem: 'marta', texto: `O GitHub não ligou a equipe (erro ${r?.status ?? 'de conexão'}). Confira o GITHUB_TOKEN e mande a ordem de novo.`, tipo: 'ajuda', para: 'dono' })
+    if (r?.ok) {
+      this.avisar({ situacao: { conversa, quem: 'marta', fazendo: 'acordando a equipe. Leva cerca de um minuto' } })
+      return this.avisarConversa(conversa)
+    }
+    this.gravar(`acordada_em:${conversa}`, 0)
+    this.anotar({ conversa, quem: 'marta', texto: `O GitHub não ligou a equipe (erro ${r?.status ?? 'de conexão'}). Confira o GITHUB_TOKEN e mande a ordem de novo.`, tipo: 'ajuda', para: 'dono' })
   }
 
   // ---------- fotos ----------
@@ -326,7 +419,7 @@ export class Grupo extends DurableObject {
     const [{ dele }] = this.sql('SELECT COUNT(*) AS dele FROM erros WHERE ip = ?', ip)
     if (dele !== ERROS_POR_IP) return
     console.warn('Entrada bloqueada por excesso de erros')
-    this.anotar({ quem: 'iris', texto: `Alguém errou a senha ou o código ${ERROS_POR_IP} vezes. Bloqueei a origem por 15 minutos. Se não foi você, troque a senha em "Esqueci a senha".`, tipo: 'ajuda', para: 'dono' })
+    this.anotar({ conversa: this.conversas()[0].id, quem: 'iris', texto: `Alguém errou a senha ou o código ${ERROS_POR_IP} vezes. Bloqueei a origem por 15 minutos. Se não foi você, troque a senha em "Esqueci a senha".`, tipo: 'ajuda', para: 'dono' })
   }
 
   // ---------- ao vivo ----------
@@ -341,6 +434,11 @@ export class Grupo extends DurableObject {
 
   webSocketClose(ws) {
     try { ws.close() } catch {}
+  }
+
+  avisarConversa(id) {
+    const [c] = this.sql('SELECT * FROM conversas WHERE id = ?', id)
+    if (c && this.ctx.getWebSockets().length) this.avisar({ conversa: this.resumir(c) })
   }
 
   avisar(novidade) {

@@ -6,7 +6,7 @@ const EQUIPE = {
   iris: ['Íris', 'segurança'],
   raul: ['Raul', 'DevOps'],
 }
-const EXEMPLOS = ['Quero uma lista de compras para usar no mercado', 'Quero um app para anotar meus gastos do mês']
+const EXEMPLOS = ['Quero uma lista de tarefas do dia', 'Quero um app para anotar meus gastos do mês']
 const VOLTA = 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3'
 const CERTO = 'm5 12.500 4.500 4.500L19 7.500'
 
@@ -14,6 +14,8 @@ const $ = (id) => document.getElementById(id)
 const mensagens = new Map()
 const enviando = new Set() // o que o dono escreveu e o grupo ainda não confirmou
 let filtro = null
+let atual = 0 // a conversa aberta
+let conversas = new Map()
 let situacao = { quem: null }
 let ws
 let espera = 1000
@@ -44,6 +46,8 @@ async function pedir(caminho, opcoes) {
   if (!r.ok) throw new Error(dados.erro ?? 'Sem conexão com o grupo.')
   return dados
 }
+// Quase tudo é da conversa aberta; o número dela vai no endereço.
+const daqui = (caminho) => `${caminho}${caminho.includes('?') ? '&' : '?'}conversa=${atual}`
 const enviar = (caminho, corpo) =>
   pedir(caminho, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
 
@@ -248,7 +252,7 @@ function desenharTudo() {
 }
 
 function receber(m) {
-  if (mensagens.has(m.id)) return
+  if (m.conversa !== atual || mensagens.has(m.id)) return
   const estavaColado = colado
   if (m.quem === 'dono') enviando.delete([...enviando].find((p) => p.texto === m.texto))
   mensagens.set(m.id, m)
@@ -310,14 +314,16 @@ $('escrever').addEventListener('submit', (evento) => {
 $('parar').addEventListener('click', () => mandar('Parar'))
 
 async function mandar(texto) {
+  const de = atual
   if (filtro) filtrar(filtro) // volta para a conversa toda, senão a ordem some da tela
   const pendente = { texto }
   enviando.add(pendente)
   desenharTudo()
   descer()
   try {
-    receber(await enviar('/api/mensagens', { texto }))
+    receber(await enviar(daqui('/api/mensagens'), { texto }))
   } catch (erro) {
+    if (de !== atual) return
     enviando.delete(pendente)
     desenharTudo()
     $('texto').value = texto
@@ -386,12 +392,77 @@ async function abrirArquivo(arquivo) {
   codigo.textContent = 'Abrindo'
   $('arquivo').showModal()
   try {
-    codigo.textContent = (await pedir(`/api/arquivos/${arquivo}`)).texto
+    codigo.textContent = (await pedir(daqui(`/api/arquivos/${arquivo}`))).texto
   } catch (erro) {
     codigo.textContent = erro.message
   }
 }
 $('fechar').addEventListener('click', () => $('arquivo').close())
+
+// ---------- conversas ----------
+const ESTADOS = {
+  trabalhando: 'Trabalhando', acordando: 'Acordando a equipe', esperando: 'Esperando você', pronto: 'Pronto, fora do ar', no_ar: 'No ar', parado: 'Parado', novo: 'Sem pedido ainda',
+}
+const vistas = () => JSON.parse(localStorage.getItem('vistas') ?? '{}')
+
+function desenharConversas() {
+  const ja = vistas()
+  const aberta = conversas.get(atual)
+  if (aberta?.ultima && !$('grupo').hidden && !document.hidden && !lateralAberta()) {
+    ja[atual] = aberta.ultima.id
+    localStorage.setItem('vistas', JSON.stringify(ja))
+  }
+  const nova = (c) => c.id !== atual && c.ultima && c.ultima.quem !== 'dono' && c.ultima.id > (ja[c.id] ?? 0)
+  const lista = [...conversas.values()].sort((a, b) => b.quando - a.quando)
+  $('lista-conversas').replaceChildren(...lista.map((c) => {
+    const estado = c.estado === 'trabalhando' ? `${nome(c.quem)} está ${c.fazendo}` : ESTADOS[c.estado]
+    const botao = criar('button', { onclick: () => trocarConversa(c.id) },
+      criar('b', { textContent: c.nome }), nova(c) && criar('i', { title: 'Mensagem nova' }),
+      criar('span', { className: `estado ${c.estado}`, textContent: estado }),
+      c.ultima && criar('span', { className: 'trecho', textContent: `${nome(c.ultima.quem)}: ${c.ultima.texto}` }))
+    if (c.id === atual) botao.setAttribute('aria-current', 'true')
+    return criar('li', {}, botao)
+  }))
+  $('novidades').hidden = !lista.some(nova)
+  $('nome-conversa').textContent = aberta?.nome ?? ''
+}
+
+const lateralAberta = () => $('grupo').classList.contains('lateral-aberta')
+function mostrarLateral(sim) {
+  $('grupo').classList.toggle('lateral-aberta', sim)
+  desenharConversas()
+}
+$('abrir-conversas').addEventListener('click', () => mostrarLateral(true))
+$('fechar-conversas').addEventListener('click', () => trocarConversa(atual))
+
+const rascunhos = new Map()
+async function trocarConversa(id) {
+  if (gravador) return // o áudio é da conversa em que começou
+  mostrarLateral(false)
+  if (id !== atual) {
+    rascunhos.set(atual, $('texto').value)
+    atual = id
+    localStorage.setItem('conversa', id)
+    $('texto').value = rascunhos.get(id) ?? ''
+    mensagens.clear()
+    enviando.clear()
+    if (filtro) filtrar(filtro)
+    desenharTudo()
+    mostrarSituacao({ quem: null })
+  }
+  await atualizar().catch((erro) => { $('situacao').textContent = erro.message })
+  descer()
+}
+$('nova-conversa').addEventListener('click', async () => {
+  try {
+    const { id } = await enviar('/api/conversas', {})
+    await trocarConversa(id)
+    $('texto').focus()
+  } catch (erro) {
+    mostrarLateral(false)
+    $('situacao').textContent = erro.message
+  }
+})
 
 // ---------- projetos ----------
 function cartao(p) {
@@ -417,7 +488,12 @@ $('fechar-projetos').addEventListener('click', () => $('projetos').close())
 
 // ---------- ao vivo ----------
 async function atualizar() {
-  const { mensagens: novas, situacao: agora } = await pedir(`/api/mensagens?depois=${Math.max(0, ...mensagens.keys())}`)
+  const de = atual
+  const [{ mensagens: novas, situacao: agora }, lista] = await Promise.all([
+    pedir(daqui(`/api/mensagens?depois=${Math.max(0, ...mensagens.keys())}`)), pedir('/api/conversas')])
+  conversas = new Map(lista.map((c) => [c.id, c]))
+  desenharConversas()
+  if (de !== atual) return // trocou de conversa enquanto esperava
   novas.forEach((m) => mensagens.set(m.id, m))
   desenharTudo()
   mostrarSituacao(agora)
@@ -440,7 +516,11 @@ function ligar() {
     if (data === 'oi') return
     const novidade = JSON.parse(data)
     if (novidade.mensagem) receber(novidade.mensagem)
-    if (novidade.situacao) mostrarSituacao(novidade.situacao)
+    if (novidade.situacao?.conversa === atual) mostrarSituacao(novidade.situacao)
+    if (novidade.conversa) {
+      conversas.set(novidade.conversa.id, novidade.conversa)
+      desenharConversas()
+    }
   }
   este.onclose = () => {
     if (este !== ws || $('grupo').hidden) return
@@ -463,6 +543,9 @@ async function abrir() {
     acesso = await pedir('/api/acesso')
     if (!acesso.entrou) return mostrarEntrada()
     dono = acesso.nome.split(' ')[0]
+    const lista = await pedir('/api/conversas') // a mais recente vem primeiro
+    const ultima = Number(localStorage.getItem('conversa'))
+    atual = lista.some((c) => c.id === ultima) ? ultima : lista[0].id
     await atualizar()
   } catch (erro) {
     if ($('entrada').hidden) {
@@ -473,6 +556,7 @@ async function abrir() {
   }
   $('entrada').hidden = true
   $('grupo').hidden = false
+  desenharConversas()
   descer()
   ligar()
 }

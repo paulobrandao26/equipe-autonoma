@@ -2,8 +2,13 @@
 name: Equipe trabalhando
 on:
   workflow_dispatch:
+    inputs:
+      conversa:
+        description: Número da conversa (cada projeto tem a sua)
+        default: "1"
+run-name: Equipe na conversa ${{ inputs.conversa }}
 concurrency:
-  group: equipe
+  group: equipe-${{ inputs.conversa }} # projetos diferentes trabalham ao mesmo tempo
 permissions:
   contents: write # só o último passo usa, para guardar os apps
 jobs:
@@ -24,8 +29,9 @@ jobs:
           node-version: 24
       - run: pip install -q -r requirements.txt
       - run: docker pull -q node:24-alpine
-      - run: python motor/main.py --uma-vez
+      - run: python motor/main.py --uma-vez --conversa "$CONVERSA"
         env:
+          CONVERSA: ${{ inputs.conversa }}
           EXIGIR_DOCKER: "1"
           NAVEGADOR: chrome
           GRUPO_URL: ${{ vars.GRUPO_URL }}
@@ -46,5 +52,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -m "Guardar os apps da equipe"
           git config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$CHAVE" | base64 -w0)"
-          git pull -q --rebase origin main
-          git push -q origin HEAD:main
+          for vez in 1 2 3 4 5; do # outra equipe pode ter salvado no mesmo instante
+            git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0
+            sleep $((vez * 3))
+          done
+          exit 1

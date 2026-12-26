@@ -38,12 +38,35 @@ h1 { font-size: 2.25rem; line-height: 1.05; font-weight: 800; letter-spacing: -.
 #erro-entrada { min-height: 1.5rem; margin-top: .75rem; color: var(--voltou); font-weight: 600; }
 
 /* Grupo */
-#grupo { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; position: relative; }
-#grupo > header { background: var(--tinta); color: #fff; padding: max(.75rem, env(safe-area-inset-top)) 0 .75rem; }
+#grupo { height: 100dvh; }
+#aberta { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto 1fr auto; position: relative; }
+#aberta > header { background: var(--tinta); color: #fff; padding: max(.75rem, env(safe-area-inset-top)) 0 .75rem; }
 #topo { display: flex; justify-content: space-between; align-items: center; max-width: 44rem; margin: 0 auto .5rem; padding: 0 1rem; }
-#topo b { font-size: 1.125rem; font-weight: 800; letter-spacing: -.02em; }
+#topo b { display: none; font-size: 1.125rem; font-weight: 800; letter-spacing: -.02em; }
 #topo button { min-height: 40px; padding: 0 1rem; border-radius: 99px; background: rgb(255 255 255 / .16); font-size: .9375rem; font-weight: 650; }
 #topo button:focus-visible { outline-color: var(--capacete); }
+#topo button { position: relative; }
+#novidades { position: absolute; top: 2px; right: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--capacete); }
+#nome-conversa { max-width: 44rem; margin: .375rem auto .375rem; padding: 0 1rem; font-size: 1.125rem; font-weight: 750; line-height: 1.2; letter-spacing: -.01em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; }
+
+/* Conversas: no celular cobre a tela; no computador fica sempre ao lado */
+#lateral { display: none; background: var(--papel); height: 100dvh; flex-direction: column; }
+.lateral-aberta #lateral { display: flex; }
+.lateral-aberta #aberta { display: none; }
+#lateral header { display: flex; justify-content: space-between; align-items: center; padding: max(.75rem, env(safe-area-inset-top)) 1rem .5rem 1.25rem; }
+#lateral h2 { font-size: 1.375rem; font-weight: 800; letter-spacing: -.02em; }
+#lateral header button { min-height: 44px; padding: 0 1rem; border-radius: 10px; background: var(--neblina); font-weight: 650; }
+#nova-conversa { margin: .25rem 1rem .75rem; min-height: 48px; border-radius: 12px; background: var(--capacete); font-weight: 750; }
+#lista-conversas { list-style: none; padding: 0 .5rem 1rem; overflow-y: auto; }
+#lista-conversas button { position: relative; display: grid; gap: .125rem; width: 100%; padding: .75rem; border-radius: 12px; text-align: left; }
+#lista-conversas button[aria-current] { background: var(--neblina); }
+#lista-conversas b { font-weight: 750; padding-right: 1.5rem; }
+#lista-conversas i { position: absolute; top: 1rem; right: .875rem; width: 12px; height: 12px; border-radius: 50%; background: var(--voltou); }
+#lista-conversas .estado { font-size: .875rem; font-weight: 650; color: var(--lapis); }
+#lista-conversas .estado.esperando { color: var(--voltou); }
+#lista-conversas .estado.trabalhando, #lista-conversas .estado.no_ar { color: var(--passou); }
+.trecho { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .875rem; color: var(--lapis); }
+
 #equipe { display: grid; grid-template-columns: repeat(6, 1fr); max-width: 44rem; margin: auto; padding: 0 .5rem; }
 #equipe button { padding: .25rem 0; display: grid; justify-items: center; gap: .25rem; font-size: .8125rem; line-height: 1.2; color: #c3cde0; border-radius: 10px; }
 #equipe button:focus-visible { outline-color: var(--capacete); }
@@ -136,5 +159,12 @@ pre { overflow: auto; padding: .5rem 1.25rem 1.5rem; font: .875rem/1.55 ui-monos
 @media (min-width: 48rem) {
   .painel { margin: auto; border-radius: 20px; }
   #equipe img { width: 56px; height: 56px; }
+}
+@media (min-width: 60rem) {
+  #grupo { display: grid; grid-template-columns: 20rem minmax(0, 1fr); grid-template-rows: 100dvh; }
+  #lateral, .lateral-aberta #lateral { display: flex; }
+  .lateral-aberta #aberta { display: grid; }
+  #abrir-conversas, #lateral header button { display: none; }
+  #topo b { display: block; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }

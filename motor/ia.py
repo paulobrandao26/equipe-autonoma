@@ -2,6 +2,7 @@
 
 import json
 import os
+import random
 import re
 import time
 
@@ -9,6 +10,7 @@ import httpx
 
 TENTATIVAS = 8
 ESPERA_MAXIMA = 300  # segundos; acima disso é cota do dia, e outro modelo assume
+PACIENCIA = 20 * 60  # quanto uma pergunta espera a vez, quando vários projetos dividem a cota por minuto
 
 
 class IaIndisponivel(RuntimeError):
@@ -68,7 +70,8 @@ class Ia:
         for modelo in self.modelos:
             if modelo in self.sem_cota:
                 continue
-            for tentativa in range(TENTATIVAS):
+            tentativa, esperou = -1, 0.0
+            while (tentativa := tentativa + 1) < TENTATIVAS:
                 corpo = {
                     "model": modelo,
                     "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": mensagem}],
@@ -94,7 +97,11 @@ class Ia:
                         break
                     if espera > 5:
                         self.avisar_espera(int(espera))
-                    time.sleep(espera + 1)
+                    espera += 1 + random.uniform(0, 3)  # projetos em paralelo não voltam todos no mesmo segundo
+                    time.sleep(espera)
+                    esperou += espera
+                    if esperou < PACIENCIA:
+                        tentativa -= 1  # esperar a vez não conta como erro
                     continue
                 if r.status_code in (401, 403):
                     raise IaIndisponivel("O serviço de IA recusou a chave. Confira a IA_CHAVE.")
