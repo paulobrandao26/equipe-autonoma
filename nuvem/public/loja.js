@@ -17,6 +17,10 @@ let loja = null
 let filtro = 'todos'
 let vistos = new Map() // o último valor de cada número na tela, para destacar o que mudou
 
+// O fundo de cada produto na prateleira.
+const FUNDOS = { cafe: '#f4c99b', arroz: '#a9c4f5', feijao: '#f7d774', leite: '#8fd0e8', oleo: '#a8d8b0', acucar: '#f3a7b8', azeite: '#d3dd7c', refrigerante: '#f7b08a', biscoito: '#f7c531', macarrao: '#8fc7b5', molho: '#fadb9c', farinha: '#c0b2ec', suco: '#e3bfe9', manteiga: '#a9d3f5' }
+const retratos = () => criar('div', { className: 'retratos', ariaHidden: 'true' }, ...['clara', 'davi', 'nina'].map((q) => criar('img', { src: `fotos/${q}.svg`, alt: '' })))
+
 export const temLoja = () => Boolean(loja)
 export const proposta = (id) => loja?.propostas.find((p) => p.id === id)
 
@@ -48,7 +52,7 @@ function desenhar() {
   // Cegueira à mudança: o que mudou desde a última vez acende por um instante.
   for (const el of document.querySelectorAll('#loja [data-chave], #produto [data-chave]')) {
     const { chave } = el.dataset
-    if (vistos.has(chave) && vistos.get(chave) !== el.textContent) el.animate([{ backgroundColor: '#9fdcf2', boxShadow: '0 0 0 4px #9fdcf2' }, { backgroundColor: 'transparent', boxShadow: '0 0 0 4px transparent' }], { duration: 1600, easing: 'ease-out' })
+    if (vistos.has(chave) && vistos.get(chave) !== el.textContent) el.animate([{ backgroundColor: '#ffe38a', boxShadow: '0 0 0 4px #ffe38a' }, { backgroundColor: 'transparent', boxShadow: '0 0 0 4px transparent' }], { duration: 1600, easing: 'ease-out' })
   }
   vistos = new Map([...document.querySelectorAll('#loja [data-chave], #produto [data-chave]')].map((el) => [el.dataset.chave, el.textContent]))
 }
@@ -61,7 +65,11 @@ function marcado(chave, texto, tag = 'span') {
 
 // ---------- vitrine ----------
 const preco = (p) => criar('p', { className: 'valor' }, p.precoHoje < p.preco && criar('s', { textContent: reais(p.preco) }), reais(p.precoHoje))
-const imagem = (p) => criar('div', { className: 'quadro' }, criar('img', { src: `produtos/${p.id}.svg`, alt: '' }), p.desconto > 0 && criar('span', { textContent: `${p.desconto}% de desconto` }))
+function imagem(p) {
+  const el = criar('div', { className: 'quadro' }, criar('img', { src: `produtos/${p.id}.svg`, alt: '' }), p.desconto > 0 && criar('span', { textContent: `${p.desconto}% de desconto` }))
+  el.style.backgroundColor = FUNDOS[p.id] ?? ''
+  return el
+}
 const resta = (p, onde) => {
   const el = criar('p', { className: `resta${p.dias < 3 ? ' pouco' : ''}` }, marcado(`${onde}:${p.id}`, p.estoque ? `Restam ${p.estoque}` : 'Em falta'))
   return el
@@ -70,7 +78,8 @@ const resta = (p, onde) => {
 function desenharVitrine() {
   const secoes = [...new Set(loja.produtos.map((p) => p.secao))]
   $('vitrine').replaceChildren(
-    criar('p', { className: 'nota', textContent: 'Loja e dados inventados, para demonstração. Nada é cobrado nem entregue: cada compra só baixa o estoque, e a equipe reage.' }),
+    criar('div', { className: 'apresenta' }, retratos(), criar('div', {}, criar('b', { textContent: 'Compre algo e veja a equipe reagir' }), criar('p', { textContent: 'Davi cuida do estoque, Nina negocia as compras e Clara fala com você.' }))),
+    criar('p', { className: 'nota', textContent: 'Loja e dados inventados, para demonstração. Nada é cobrado nem entregue.' }),
     ...secoes.flatMap((s) => [criar('h2', { textContent: s }), criar('ul', { className: 'produtos' }, ...loja.produtos.filter((p) => p.secao === s).map((p) =>
       criar('li', { className: p.estoque ? '' : 'acabou' },
         criar('button', { className: 'ver', onclick: () => abrirProduto(p.id) }, imagem(p), criar('b', { textContent: p.nome }), criar('small', { textContent: p.tamanho })),
@@ -136,7 +145,7 @@ export function cartaoProposta(inicial) {
     }
   }
   const fins = { aprovada: 'Você aprovou', recusada: 'Você recusou', trocada: 'Encerrada: a equipe fez uma proposta mais nova ou a loja recomeçou' }
-  return criar('article', { className: 'proposta' }, criar('h3', { textContent: titulo }),
+  return criar('article', { className: `proposta ${x.tipo}` }, criar('h3', { textContent: titulo }),
     criar('ul', {}, ...x.itens.map((i) => criar('li', {}, compra ? `${i.qtd} de ${i.nome}, ${reais(i.preco)} cada` : `${i.desconto}% de desconto por ${dias(x.dias)}`, criar('p', { textContent: i.motivo })))),
     compra && criar('p', { className: 'total', textContent: `Total ${reais(x.total)}${x.frete ? `, com ${reais(x.frete)} de frete` : ', frete grátis'}. Prometem entregar em ${dias(x.prazo)}.` }),
     x.evitado > 0 && criar('p', { className: 'ganho', textContent: `Evita perder cerca de ${cheio(x.evitado)}` }),
@@ -153,7 +162,7 @@ function resumo() {
   const { evitado, perdidoFalta, perdidoVencido } = loja.contas
   const quadro = (titulo, chave, valor, nota) => criar('div', {}, criar('dt', { textContent: titulo }), criar('dd', {}, marcado(chave, valor), criar('small', { textContent: nota })))
   return criar('div', {},
-    criar('dl', { className: 'quadros' },
+    criar('dl', { className: 'quadros cores' },
       quadro('Prejuízo evitado', 'evitado', cheio(evitado), 'estimativa do que você aprovou'),
       quadro('Prejuízo que aconteceu', 'perdido', cheio(perdidoFalta + perdidoVencido), `${cheio(perdidoFalta)} por falta, ${cheio(perdidoVencido)} vencidos`),
       quadro('Vendas em 7 dias', 'semana', cheio(semana), `hoje, ${cheio(loja.receitaHoje)}`),
@@ -166,8 +175,8 @@ function decisoes() {
   const abertas = loja.propostas.filter((p) => p.situacao === 'esperando')
   return secao('Esperando a sua decisão', abertas.length
     ? criar('div', { className: 'propostas' }, ...abertas.map(cartaoProposta))
-    : criar('div', { className: 'cartao' }, criar('p', { textContent: 'Nada para decidir agora.' }),
-      criar('div', { className: 'ajustes' }, criar('button', { textContent: 'Pedir que a equipe olhe o estoque', onclick: (e) => agir(e, '/api/loja/chamar') }))))
+    : criar('div', { className: 'cartao calma' }, criar('img', { src: 'fotos/clara.svg', alt: '' }), criar('div', {}, criar('p', { textContent: 'Nada para decidir agora. Se algo acabar ou for vencer, a Clara chama você.' }),
+      criar('div', { className: 'ajustes' }, criar('button', { textContent: 'Pedir que a equipe olhe o estoque', onclick: (e) => agir(e, '/api/loja/chamar') })))))
 }
 
 function repor() {
@@ -184,7 +193,7 @@ function estoque() {
   const passa = (p) => filtro === 'todos' || sinal(p) === filtro || (filtro === 'acabando' && sinal(p) === 'falta')
   const lista = loja.produtos.filter(passa).sort((a, b) => a.dias - b.dias)
   const linhas = lista.map((p) => {
-    const cheia = criar('i')
+    const cheia = criar('i', { className: sinal(p) })
     cheia.style.width = `${Math.min(100, (p.dias / 30) * 100)}%`
     const nota = p.sobra ? `${p.sobra} vão vencer sem vender` : p.aCaminho ? `${p.aCaminho} chegando em ${dias(p.chegaEm)}` : ''
     return criar('tr', {}, criar('th', { scope: 'row' }, p.nome, criar('small', { textContent: p.tamanho })),
@@ -284,7 +293,7 @@ function prova() {
   const custo = (ultima.uso.entrada * CUSTO.entrada + ultima.uso.saida * CUSTO.saida) / 1e6
   const nota = (v) => criar('td', { className: v ? 'sim' : 'nao', textContent: v ? 'Acertou' : 'Errou' })
   const quadro = (t, v, n) => criar('div', {}, criar('dt', { textContent: t }), criar('dd', {}, v, criar('small', { textContent: n })))
-  return secao('Prova da equipe', criar('dl', { className: 'quadros' },
+  return secao('Prova da equipe', criar('dl', { className: 'quadros cores' },
     quadro('Equipe', `${certas} de ${ultima.itens.length}`, 'problemas resolvidos'),
     quadro('Sistema sem IA', `${regras} de ${ultima.itens.length}`, 'nos mesmos dados'),
     quadro('Alarmes falsos', String(ultima.alarmes), 'mexeu no que estava bem'),

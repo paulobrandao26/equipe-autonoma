@@ -256,8 +256,10 @@ function linha(m, anterior) {
   const [quem, papel] = EQUIPE[m.quem]
   const seguida = anterior?.quem === m.quem && anterior.para === m.para ? ' seguida' : ''
   const cabeca = criar('p', { className: 'quem' }, criar('b', { textContent: quem }), `, ${papel}`)
-  return criar('li', { className: `fala ${m.tipo}${seguida}`, id: `m${m.id}` }, retrato(m.quem),
+  const item = criar('li', { className: `fala ${m.tipo}${seguida}`, id: `m${m.id}` }, retrato(m.quem),
     criar('div', { className: 'balao' }, cabeca, seguida ? null : citacao(m), selo(m), criar('p', { textContent: m.texto }), ...anexos(m).filter(Boolean), relogio))
+  item.dataset.de = m.quem
+  return item
 }
 
 function desenharTudo() {
@@ -277,7 +279,7 @@ function desenharTudo() {
   }
   desenharTrabalho()
   if (!mensagens.size && !enviando.size) {
-    lista.append(criar('li', { className: 'vazia' }, GRUPOS[grupo].convite,
+    lista.append(criar('li', { className: 'vazia' }, criar('div', { className: 'retratos', ariaHidden: 'true' }, ...GRUPOS[grupo].equipe.map(retrato)), GRUPOS[grupo].convite,
       ...GRUPOS[grupo].exemplos.map((e) => criar('button', { textContent: e, onclick: () => { $('texto').value = e; $('texto').focus() } }))))
   } else if (!visiveis.length && !enviando.size) {
     lista.append(criar('li', { className: 'vazia', textContent: `${nome(filtro)} ainda não falou no grupo.` }))
@@ -305,6 +307,8 @@ function receber(m) {
 }
 
 // ---------- equipe e situação ----------
+document.querySelector('#entrada .retratos').append(...GRUPOS.dev.equipe.map(retrato))
+
 function montarEquipe() {
   $('equipe').replaceChildren(...GRUPOS[grupo].equipe.map((quem) => {
     const botao = criar('button', { onclick: () => filtrar(quem) }, retrato(quem), criar('span', { textContent: EQUIPE[quem][0] }))
