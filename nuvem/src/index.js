@@ -1,7 +1,15 @@
 // O grupo na nuvem: guarda as mensagens, mostra tudo ao vivo e acorda a equipe quando o dono fala.
 import { DurableObject } from 'cloudflare:workers'
+import { rotasDaLoja, umDia } from './loja/loja.js'
 
-const AGENTES = ['marta', 'bento', 'lia', 'teo', 'iris', 'raul']
+export { Loja } from './loja/loja.js'
+
+const AGENTES = ['marta', 'bento', 'lia', 'teo', 'iris', 'raul', 'clara', 'davi', 'nina']
+// Dois grupos usam o mesmo aplicativo. Cada um tem quem fala com o dono, o seu programa e o nome das conversas novas.
+const GRUPOS = {
+  dev: { lider: 'marta', programa: 'equipe.yml', nova: 'Novo projeto' },
+  loja: { lider: 'clara', programa: 'loja.yml', nova: 'Nova conversa' },
+}
 const TIPOS = ['fala', 'plano', 'codigo', 'aprovado', 'devolvido', 'entrega', 'ajuda']
 const DIAS_LOGADO = 30
 const SEM_SINAL = 12 * 60_000 // a equipe avisa a cada passo; mais que isso sem aviso, ela caiu
@@ -12,7 +20,7 @@ const FOTOS_GUARDADAS = 120
 const CONVERSAS_MAXIMO = 200
 
 // Dizer os nomes antes ajuda o Whisper a escrevê-los certo.
-const VOCABULARIO = 'Mensagem do dono para a equipe de aplicativos: Marta, Bento, Lia, Téo, Íris e Raul. Publicar, não publicar, aplicativo, app, tela, botão, lista, login, API.'
+const VOCABULARIO = 'Mensagem do dono para a equipe de aplicativos: Marta, Bento, Lia, Téo, Íris e Raul; e para a loja: Clara, Davi e Nina. Estoque, fornecedor, publicar, não publicar, aplicativo, app, tela, botão, lista, login, API.'
 
 const json = (dados, status = 200, headers = {}) => Response.json(dados, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers } })
 const bytes = (texto) => new TextEncoder().encode(texto)
@@ -124,11 +132,15 @@ export default {
     if (rota === 'GET /api/conversas') return json(await grupo.conversas())
     if (rota === 'POST /api/conversas') {
       if (quem !== 'dono') return json({ erro: 'Só o dono.' }, 403)
-      const id = await grupo.novaConversa()
+      const id = await grupo.novaConversa(url.searchParams.get('grupo') === 'loja' ? 'loja' : 'dev')
       return id ? json({ id }, 201) : json({ erro: 'Já há conversas demais.' }, 409)
     }
     const conversa = Number(url.searchParams.get('conversa') ?? 1)
     if (url.pathname !== '/ws' && !(await grupo.temConversa(conversa))) return json({ erro: 'Esta conversa não existe.' }, 404)
+
+    if (url.pathname === '/api/loja' || url.pathname.startsWith('/api/loja/')) {
+      return rotasDaLoja({ rota, url, request, quem, conversa, grupo, loja: env.LOJA.get(env.LOJA.idFromName('loja')) })
+    }
 
     if (rota === 'GET /ws') return quem === 'dono' ? grupo.fetch(request) : json({ erro: 'Só o dono.' }, 403)
     if (rota === 'GET /api/mensagens') return json(await grupo.historico(conversa, Number(url.searchParams.get('depois')) || 0))
@@ -204,6 +216,12 @@ export default {
     }
     return json({ erro: 'Não encontrado.' }, 404)
   },
+
+  // Todo dia às 8h, a loja anda um dia sozinha.
+  async scheduled(_, env) {
+    const loja = env.LOJA.get(env.LOJA.idFromName('loja'))
+    if (await loja.rotina()) await umDia(env.GRUPO.get(env.GRUPO.idFromName('grupo')), loja)
+  },
 }
 
 export class Grupo extends DurableObject {
@@ -219,6 +237,7 @@ export class Grupo extends DurableObject {
     this.sql('CREATE TABLE IF NOT EXISTS erros (ip TEXT NOT NULL, quando INTEGER NOT NULL)')
     this.sql('CREATE TABLE IF NOT EXISTS conversas (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT NOT NULL, criada_em INTEGER NOT NULL)')
     this.separarPorConversa()
+    if (!this.sql("SELECT 1 FROM pragma_table_info('conversas') WHERE name = 'grupo'").length) this.sql("ALTER TABLE conversas ADD COLUMN grupo TEXT NOT NULL DEFAULT 'dev'")
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('oi', 'oi'))
   }
 
@@ -241,16 +260,30 @@ export class Grupo extends DurableObject {
     return this.sql('SELECT 1 FROM conversas WHERE id = ?', id).length > 0
   }
 
-  novaConversa() {
+  grupoDa(conversa) {
+    return this.sql('SELECT grupo FROM conversas WHERE id = ?', conversa)[0]?.grupo ?? 'dev'
+  }
+
+  novaConversa(grupo) {
     // Uma conversa que ainda está vazia serve: não acumula "Novo projeto" na lista.
-    const [vazia] = this.sql('SELECT id FROM conversas WHERE id NOT IN (SELECT conversa FROM mensagens) LIMIT 1')
+    const [vazia] = this.sql('SELECT id FROM conversas WHERE grupo = ? AND id <> ? AND id NOT IN (SELECT conversa FROM mensagens) LIMIT 1', grupo, Number(this.ler('rotina', 0)))
     if (vazia) return vazia.id
     if (this.sql('SELECT COUNT(*) AS n FROM conversas')[0].n >= CONVERSAS_MAXIMO) return null
-    const [{ id }] = this.sql('INSERT INTO conversas (nome, criada_em) VALUES (?, ?) RETURNING id', 'Novo projeto', Date.now())
+    const [{ id }] = this.sql('INSERT INTO conversas (nome, criada_em, grupo) VALUES (?, ?, ?) RETURNING id', GRUPOS[grupo].nova, Date.now(), grupo)
     return id
   }
 
+  // A conversa em que a loja conta o que aconteceu no dia. Nasce na primeira vez que é usada.
+  rotina() {
+    const id = Number(this.ler('rotina', 0))
+    if (id) return id
+    const [nova] = this.sql("INSERT INTO conversas (nome, criada_em, grupo) VALUES ('Rotina da loja', ?, 'loja') RETURNING id", Date.now())
+    this.gravar('rotina', nova.id)
+    return nova.id
+  }
+
   conversas() {
+    this.rotina()
     return this.sql('SELECT * FROM conversas').map((c) => this.resumir(c)).sort((a, b) => b.quando - a.quando)
   }
 
@@ -258,7 +291,7 @@ export class Grupo extends DurableObject {
     const [ultima] = this.sql('SELECT id, quem, texto, tipo, para, extra, quando FROM mensagens WHERE conversa = ? ORDER BY id DESC LIMIT 1', c.id)
     const projeto = JSON.parse(this.ler(`projeto:${c.id}`, '{}'))
     const agora = this.situacao(c.id)
-    const pergunta = ultima?.quem !== 'dono' && ultima?.para === 'dono' && (ultima.tipo === 'ajuda' || JSON.parse(ultima.extra).opcoes?.length)
+    const pergunta = ultima?.quem !== 'dono' && ultima?.para === 'dono' && (ultima.tipo === 'ajuda' || JSON.parse(ultima.extra).opcoes?.length || JSON.parse(ultima.extra).pendentes)
     let estado = 'parado'
     if (!ultima) estado = 'novo'
     else if (agora.quem) estado = 'trabalhando'
@@ -266,7 +299,7 @@ export class Grupo extends DurableObject {
     else if (pergunta) estado = 'esperando'
     else if (projeto.fim === 'entregue') estado = projeto.endereco ? 'no_ar' : 'pronto'
     return {
-      id: c.id, nome: c.nome, estado, quem: agora.quem, fazendo: agora.fazendo ?? '', apelido: projeto.plano?.apelido ?? '',
+      id: c.id, grupo: c.grupo, nome: c.nome, estado, quem: agora.quem, fazendo: agora.fazendo ?? '', apelido: projeto.plano?.apelido ?? '',
       ultima: ultima ? { id: ultima.id, quem: ultima.quem, texto: ultima.texto.slice(0, 120) } : null, quando: ultima?.quando ?? c.criada_em,
     }
   }
@@ -314,14 +347,28 @@ export class Grupo extends DurableObject {
     return { mensagens: linhas.map((m) => ({ ...m, extra: JSON.parse(m.extra) })), situacao: this.situacao(conversa) }
   }
 
+  // O que a loja conta para a equipe. Só o que pede decisão vira ordem e acorda alguém.
+  async evento(texto, acorda) {
+    const conversa = this.rotina()
+    this.anotar({ conversa, quem: 'loja', texto, tipo: acorda ? 'ordem' : 'evento' })
+    if (acorda) await this.acordar(conversa)
+  }
+
+  // O dono tocou em aprovar ou recusar. A resposta é direta, sem gastar IA.
+  resposta(conversa, escolha, texto, pendentes) {
+    this.anotar({ conversa, quem: 'dono', texto: escolha, tipo: 'escolha' })
+    this.anotar({ conversa, quem: 'clara', texto, tipo: 'fala', para: 'dono', extra: JSON.stringify({ pendentes }) })
+  }
+
   async ordem(conversa, texto) {
+    if (this.grupoDa(conversa) === 'loja') this.sql("UPDATE conversas SET nome = ? WHERE id = ? AND nome = 'Nova conversa'", texto.slice(0, 48), conversa)
     const mensagem = this.anotar({ conversa, quem: 'dono', texto, tipo: 'ordem' })
     await this.acordar(conversa)
     return mensagem
   }
 
   ordens(conversa) {
-    return this.sql("SELECT id, texto FROM mensagens WHERE conversa = ? AND quem = 'dono' AND id > ? ORDER BY id", conversa, Number(this.ler(`ordem_lida:${conversa}`, 0)))
+    return this.sql("SELECT id, texto, quem FROM mensagens WHERE conversa = ? AND tipo = 'ordem' AND id > ? ORDER BY id", conversa, Number(this.ler(`ordem_lida:${conversa}`, 0)))
   }
 
   ordensLidas(conversa, ate) {
@@ -346,25 +393,32 @@ export class Grupo extends DurableObject {
     this.avisarConversa(conversa)
   }
 
-  async acordar(conversa) {
-    if (!this.env.GITHUB_REPO || !this.env.GITHUB_TOKEN) return
-    if (this.situacao(conversa).quem || this.acordando(conversa)) return
-    this.gravar(`acordada_em:${conversa}`, Date.now())
-    const r = await fetch(`https://api.github.com/repos/${this.env.GITHUB_REPO}/actions/workflows/equipe.yml/dispatches`, {
+  // Liga um programa no GitHub. Devolve o erro, se houver.
+  async ligar(programa, inputs) {
+    const r = await fetch(`https://api.github.com/repos/${this.env.GITHUB_REPO}/actions/workflows/${programa}/dispatches`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.env.GITHUB_TOKEN}`,
         Accept: 'application/vnd.github+json',
         'User-Agent': 'equipe-autonoma',
       },
-      body: JSON.stringify({ ref: 'main', inputs: { conversa: String(conversa) } }),
+      body: JSON.stringify({ ref: 'main', inputs }),
     }).catch(() => null)
-    if (r?.ok) {
-      this.avisar({ situacao: { conversa, quem: 'marta', fazendo: 'acordando a equipe. Leva cerca de um minuto' } })
+    return r?.ok ? null : r?.status ?? 'de conexão'
+  }
+
+  async acordar(conversa) {
+    if (!this.env.GITHUB_REPO || !this.env.GITHUB_TOKEN) return
+    if (this.situacao(conversa).quem || this.acordando(conversa)) return
+    this.gravar(`acordada_em:${conversa}`, Date.now())
+    const { lider, programa } = GRUPOS[this.grupoDa(conversa)]
+    const erro = await this.ligar(programa, { conversa: String(conversa) })
+    if (!erro) {
+      this.avisar({ situacao: { conversa, quem: lider, fazendo: 'acordando a equipe. Leva cerca de um minuto' } })
       return this.avisarConversa(conversa)
     }
     this.gravar(`acordada_em:${conversa}`, 0)
-    this.anotar({ conversa, quem: 'marta', texto: `O GitHub não ligou a equipe (erro ${r?.status ?? 'de conexão'}). Confira o GITHUB_TOKEN e mande a ordem de novo.`, tipo: 'ajuda', para: 'dono' })
+    this.anotar({ conversa, quem: lider, texto: `O GitHub não ligou a equipe (erro ${erro}). Confira o GITHUB_TOKEN e mande a ordem de novo.`, tipo: 'ajuda', para: 'dono' })
   }
 
   // ---------- fotos ----------
@@ -419,7 +473,7 @@ export class Grupo extends DurableObject {
     const [{ dele }] = this.sql('SELECT COUNT(*) AS dele FROM erros WHERE ip = ?', ip)
     if (dele !== ERROS_POR_IP) return
     console.warn('Entrada bloqueada por excesso de erros')
-    this.anotar({ conversa: this.conversas()[0].id, quem: 'iris', texto: `Alguém errou a senha ou o código ${ERROS_POR_IP} vezes. Bloqueei a origem por 15 minutos. Se não foi você, troque a senha em "Esqueci a senha".`, tipo: 'ajuda', para: 'dono' })
+    this.anotar({ conversa: this.conversas().find((c) => c.grupo === 'dev').id, quem: 'iris', texto: `Alguém errou a senha ou o código ${ERROS_POR_IP} vezes. Bloqueei a origem por 15 minutos. Se não foi você, troque a senha em "Esqueci a senha".`, tipo: 'ajuda', para: 'dono' })
   }
 
   // ---------- ao vivo ----------

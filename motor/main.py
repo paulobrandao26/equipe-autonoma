@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 sys.path.insert(0, str(Path(__file__).parent))
 load_dotenv(Path(__file__).parent.parent / ".env")
 
+import loja  # noqa: E402
 from estante import Estante  # noqa: E402
 from grafo import PUBLICAR, Equipe, montar  # noqa: E402
 from grupo import Grupo  # noqa: E402
@@ -98,7 +99,7 @@ def vigiar(ensaio: bool) -> None:
     """No computador do dono: olha todas as conversas e põe uma equipe em cada uma que tem ordem."""
     equipes: dict[int, Thread] = {}
 
-    def trabalhar(conversa: int) -> None:
+    def trabalhar(conversa: int, cuidar) -> None:
         try:
             cuidar(conversa, ensaio)
         except Exception:
@@ -109,7 +110,7 @@ def vigiar(ensaio: bool) -> None:
             for c in Grupo().conversas():
                 parada = c["id"] not in equipes or not equipes[c["id"]].is_alive()
                 if parada and Grupo(c["id"]).tem_ordem():
-                    equipes[c["id"]] = Thread(target=trabalhar, args=(c["id"],), daemon=True)
+                    equipes[c["id"]] = Thread(target=trabalhar, args=(c["id"], loja.cuidar if c["grupo"] == "loja" else cuidar), daemon=True)
                     equipes[c["id"]].start()
         except httpx.HTTPError as erro:
             print(f"Sem contato com o grupo: {erro}")

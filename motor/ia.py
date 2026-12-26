@@ -10,6 +10,7 @@ import httpx
 
 TENTATIVAS = 8
 ESPERA_MAXIMA = 300  # segundos; acima disso é cota do dia, e outro modelo assume
+SEM_COTA = "A cota grátis da IA acabou por agora. Ela volta aos poucos: tente de novo daqui a umas 2 horas."
 PACIENCIA = 20 * 60  # quanto uma pergunta espera a vez, quando vários projetos dividem a cota por minuto
 
 
@@ -55,20 +56,23 @@ class Ia:
         self.avisar_espera = avisar_espera
         self.cliente = cliente or httpx.Client(timeout=300)
         self.sem_cota: set[str] = set()
+        self.usados: dict[str, int] = {}  # quantas respostas vieram de cada modelo
+        self.uso = {"pedidos": 0, "entrada": 0, "saida": 0}  # o que a IA gastou, para medir o custo
         chave = os.getenv("IA_CHAVE", "")
         if not chave and "localhost" not in self.url and "127.0.0.1" not in self.url:
             raise IaIndisponivel("Falta a IA_CHAVE no arquivo .env.")
         self.cabecalhos = {"Authorization": f"Bearer {chave}"} if chave else {}
 
-    def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 4500) -> dict:
+    def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 4500, esforco: str | None = None) -> dict:
         # O plano grátis conta a pergunta e a resposta no mesmo limite por minuto.
         entrada = int(len(sistema + mensagem + json.dumps(formato)) / 3.2)
         teto = min(teto, self.limite_minuto - entrada - 200)
         if teto < 700:
             raise IaIndisponivel("O projeto ficou grande demais para o limite por minuto deste modelo de IA.")
-        ultimo_erro = ""
+        ultimo_erro = cota = ""
         for modelo in self.modelos:
             if modelo in self.sem_cota:
+                cota = SEM_COTA
                 continue
             tentativa, esperou = -1, 0.0
             while (tentativa := tentativa + 1) < TENTATIVAS:
@@ -80,7 +84,7 @@ class Ia:
                     "response_format": {"type": "json_schema", "json_schema": {"name": "resposta", "strict": True, "schema": formato}},
                 }
                 if self.esforco:
-                    corpo["reasoning_effort"] = self.esforco
+                    corpo["reasoning_effort"] = esforco or self.esforco
                 try:
                     r = self.cliente.post(f"{self.url}/chat/completions", headers=self.cabecalhos, json=corpo)
                 except httpx.TransportError as erro:
@@ -94,6 +98,8 @@ class Ia:
                     espera = segundos_de_espera(r)
                     if espera > ESPERA_MAXIMA:
                         self.sem_cota.add(modelo)
+                        cota = SEM_COTA
+                        print(f"{modelo}: {r.text[:300]}", flush=True)
                         break
                     if espera > 5:
                         self.avisar_espera(int(espera))
@@ -109,11 +115,16 @@ class Ia:
                     ultimo_erro = f"erro {r.status_code} da IA: {r.text[:200]}"
                     time.sleep(2)
                     continue
+                gasto = r.json().get("usage") or {}
+                self.uso = {"pedidos": self.uso["pedidos"] + 1, "entrada": self.uso["entrada"] + gasto.get("prompt_tokens", 0), "saida": self.uso["saida"] + gasto.get("completion_tokens", 0)}
                 try:
                     resposta = json.loads(r.json()["choices"][0]["message"]["content"])
                     if isinstance(resposta, dict) and all(campo in resposta for campo in formato["required"]):
+                        self.usados[modelo] = self.usados.get(modelo, 0) + 1
                         return resposta
                 except (KeyError, TypeError, ValueError):
                     pass
                 ultimo_erro = "a IA respondeu fora do formato"
-        raise IaIndisponivel(f"A IA não respondeu: {ultimo_erro or 'a cota de hoje acabou em todos os modelos'}.")
+        if cota:
+            raise IaIndisponivel(cota)
+        raise IaIndisponivel(f"A IA não respondeu: {ultimo_erro}.")

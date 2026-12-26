@@ -112,8 +112,46 @@ test('cada conversa tem as suas mensagens, ordens, projeto e situação', async 
   await pedir('PUT', `/api/situacao?conversa=${id}`, { ...motor, corpo: { quem: 'bento', fazendo: 'x' } })
   assert.equal((await pedir('GET', '/api/arquivos/api.js?conversa=1', cookie)).status, 404)
   const lista = await (await pedir('GET', '/api/conversas', cookie)).json()
-  assert.deepEqual(lista.map((c) => [c.id, c.nome, c.estado]), [[id, 'Clima', 'trabalhando'], [1, 'Novo projeto', 'parado']])
+  assert.deepEqual(lista.filter((c) => c.grupo === 'dev').map((c) => [c.id, c.nome, c.estado]), [[id, 'Clima', 'trabalhando'], [1, 'Novo projeto', 'parado']])
   assert.equal((await pedir('GET', '/api/mensagens?conversa=99', cookie)).status, 404)
+})
+
+test('loja: o cliente compra, o dia passa, a equipe propõe e só o dono aprova', async () => {
+  const ver = async () => (await pedir('GET', '/api/loja', cookie)).json()
+  const produto = async (id) => (await ver()).produtos.find((p) => p.id === id)
+  assert.equal((await pedir('GET', '/api/loja')).status, 401)
+  assert.equal((await produto('cafe')).estoque, 46)
+  assert.equal((await pedir('POST', '/api/loja/compra', { ...cookie, corpo: { produto: 'cafe', qtd: 999 } })).status, 400)
+  assert.equal((await pedir('POST', '/api/loja/compra', { ...cookie, corpo: { produto: 'cafe', qtd: 6 } })).status, 200)
+  assert.equal((await produto('cafe')).estoque, 40)
+  assert.ok(!JSON.stringify(await ver()).includes('"chega":')) // a tela não sabe o atraso que vai acontecer
+
+  const lista = await (await pedir('GET', '/api/conversas', cookie)).json()
+  const rotina = lista.find((c) => c.nome === 'Rotina da loja')
+  assert.equal(rotina.grupo, 'loja')
+  const [ordem] = await (await pedir('GET', `/api/ordens?conversa=${rotina.id}`, motor)).json()
+  assert.equal(ordem.quem, 'loja') // o estoque baixo chamou a equipe
+
+  const corpo = { compras: [{ fornecedor: 'vale', produto: 'cafe', qtd: 100, preco: 14.6, motivo: 'acaba' }], promocoes: [{ produto: 'leite', desconto: 30, motivo: 'vence' }], vistos: ['azeite'], uso: { pedidos: 3, entrada: 1, saida: 1 } }
+  assert.equal((await pedir('POST', `/api/loja/rodada?conversa=${rotina.id}`, { ...cookie, corpo })).status, 404)
+  const [compra, promocao] = await (await pedir('POST', `/api/loja/rodada?conversa=${rotina.id}`, { ...motor, corpo })).json()
+  assert.ok(compra.evitado > 0 && promocao.evitado > 0)
+  assert.equal((await pedir('POST', `/api/loja/propostas/${compra.id}`, { ...motor, corpo: { aprovar: true } })).status, 404) // a equipe não aprova a si mesma
+  assert.equal((await pedir('POST', `/api/loja/propostas/${compra.id}`, { ...cookie, corpo: { aprovar: true } })).status, 200)
+  assert.equal((await pedir('POST', `/api/loja/propostas/${compra.id}`, { ...cookie, corpo: { aprovar: true } })).status, 409) // um toque duplo não compra duas vezes
+  assert.equal((await produto('cafe')).aCaminho, 100)
+  assert.equal((await ver()).contas.evitado, compra.evitado)
+  for (let i = 0; i < 4; i++) assert.equal((await pedir('POST', '/api/loja/dia', { ...cookie, corpo: {} })).status, 200)
+  const depois = await ver()
+  assert.equal(depois.dia, 4)
+  assert.ok(depois.produtos.find((p) => p.id === 'cafe').estoque > 60)
+
+  const vazia = { compras: [], promocoes: [], avisos: [], uso: { pedidos: 1, entrada: 1, saida: 1 }, segundos: 1, voltas: 0 }
+  const { certas, nota } = await (await pedir('POST', '/api/loja/prova', { ...motor, corpo: vazia })).json()
+  assert.equal(certas, 4) // não fazer nada só acerta o que era para não fazer
+  assert.equal(nota.itens.filter((i) => i.regras).length, 6)
+  await pedir('POST', '/api/loja/recomecar', { ...cookie, corpo: {} })
+  assert.equal((await ver()).dia, 0)
 })
 
 test('trocar a senha pede o código e derruba as sessões; sair encerra a sua', async () => {

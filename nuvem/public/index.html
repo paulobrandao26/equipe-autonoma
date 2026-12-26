@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Devs Agentes</title>
-<meta name="theme-color" content="#14213d">
+<meta name="theme-color" content="#12233d">
 <link rel="manifest" href="app.webmanifest">
 <link rel="icon" href="icone-devs-aba.png" type="image/png" sizes="48x48">
 <link rel="apple-touch-icon" href="icone-devs-iphone.png">
@@ -12,6 +12,7 @@
 <script src="app.js" type="module"></script>
 </head>
 <body>
+<p id="abrindo" role="status">Abrindo</p>
 <form id="entrada" hidden>
   <div class="retratos" aria-hidden="true"></div>
   <h1 id="titulo-entrada">Entre para falar com a equipe</h1>
@@ -23,35 +24,55 @@
   <label data-em="codigo">Código do dono<input name="codigo" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
   <label data-em="entrar cadastrar recuperar"><span id="nome-senha">Senha</span><input name="senha" type="password" maxlength="200"></label>
   <label class="mostrar"><input type="checkbox" id="mostrar-senha"> Mostrar a senha</label>
-  <button id="acao">Entrar</button>
+  <button id="acao" class="forte">Entrar</button>
   <button type="button" id="trocar" class="texto">Esqueci a senha</button>
   <p id="erro-entrada" role="alert"></p>
 </form>
 
 <div id="grupo" hidden>
+  <header id="barra">
+    <img src="icone-devs-192.png" alt="" width="32" height="32">
+    <nav id="grupos" aria-label="Grupos">
+      <button data-grupo="dev">Desenvolvimento</button>
+      <button data-grupo="loja">Estoque e compras</button>
+    </nav>
+    <button id="sair">Sair</button>
+  </header>
+  <nav id="abas" aria-label="Partes da loja">
+    <button data-vista="vitrine">Vitrine</button>
+    <button data-vista="painel">Painel<span id="a-decidir" hidden></span></button>
+    <button data-vista="equipe">Equipe</button>
+  </nav>
+  <section id="loja" aria-label="Loja">
+    <header>
+      <div><h1 id="nome-loja"></h1><p id="dia-loja"></p></div>
+      <button id="passar-dia">Avançar um dia</button>
+    </header>
+    <div id="vitrine"></div>
+    <div id="painel"></div>
+  </section>
   <aside id="lateral" aria-label="Conversas">
     <header><h2>Conversas</h2><button id="fechar-conversas">Voltar</button></header>
-    <button id="nova-conversa">Novo projeto</button>
+    <button id="nova-conversa" class="forte">Novo projeto</button>
     <ul id="lista-conversas"></ul>
   </aside>
   <div id="aberta">
   <header>
-    <div id="topo"><button id="abrir-conversas">Conversas<i id="novidades" hidden></i></button><b>Devs Agentes</b><span><button id="abrir-projetos">Projetos</button> <button id="sair">Sair</button></span></div>
+    <div id="topo"><button id="abrir-conversas">Conversas<i id="novidades" hidden></i></button><h1 id="nome-conversa"></h1><button id="abrir-projetos">Projetos</button></div>
     <nav id="equipe" aria-label="Filtrar por pessoa"></nav>
-    <h1 id="nome-conversa"></h1>
-    <p id="situacao" role="status"></p>
-    <button id="parar" hidden>Parar o trabalho</button>
+    <div id="agora"><p id="situacao" role="status"></p><button id="parar" hidden>Parar</button></div>
   </header>
   <main id="conversa" tabindex="-1"><ol id="mensagens" role="log"></ol></main>
-  <button id="descer" hidden>Ver as novas</button>
+  <button id="descer" class="forte" hidden>Ver as novas</button>
   <form id="escrever">
-    <label for="texto" class="so-leitor">Ordem para a tech lead</label>
+    <label for="texto" class="so-leitor">Mensagem para a equipe</label>
     <textarea id="texto" rows="1" maxlength="2000" placeholder="Fale com a Marta"></textarea>
     <button type="button" id="microfone" aria-label="Gravar áudio" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></button>
     <button id="enviar" aria-label="Enviar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.500 11 12 4.500l6.500 6.500"/></svg></button>
   </form>
   </div>
 </div>
+<div id="aviso" role="status" popover="manual"></div>
 
 <dialog id="arquivo" class="painel" aria-labelledby="nome-arquivo">
   <header><h2 id="nome-arquivo"></h2><button id="fechar">Fechar</button></header>
@@ -60,6 +81,13 @@
 <dialog id="projetos" class="painel" aria-labelledby="titulo-projetos">
   <header><h2 id="titulo-projetos">Projetos feitos</h2><button id="fechar-projetos">Fechar</button></header>
   <ul id="lista-projetos" tabindex="-1"></ul>
+  <footer><button id="pedir-projeto" class="forte">Pedir um app novo</button></footer>
+</dialog>
+<dialog id="produto" class="painel" aria-labelledby="nome-produto"></dialog>
+<dialog id="confirmar" class="painel pequeno" aria-labelledby="titulo-confirmar">
+  <h2 id="titulo-confirmar"></h2>
+  <p id="texto-confirmar"></p>
+  <div class="acoes"><button id="confirmar-sim" class="forte"></button><button id="confirmar-nao"></button></div>
 </dialog>
 </body>
 </html>
