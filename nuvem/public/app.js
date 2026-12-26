@@ -12,6 +12,7 @@ const CERTO = 'm5 12.500 4.500 4.500L19 7.500'
 
 const $ = (id) => document.getElementById(id)
 const mensagens = new Map()
+const enviando = new Set() // o que o dono escreveu e o grupo ainda não confirmou
 let filtro = null
 let situacao = { quem: null }
 let ws
@@ -118,15 +119,36 @@ function anexos({ extra, tipo }) {
   return partes
 }
 
+// A que mensagem esta responde: a última que a pessoa mandou para ele ou, se não houver, a última dela.
+function respondida(m) {
+  if (!m.para || m.para === m.quem) return null
+  const dela = [...mensagens.values()].filter((o) => o.quem === m.para && o.id < m.id)
+  return dela.findLast((o) => o.para === m.quem) ?? dela.at(-1) ?? null
+}
+
+function citacao(m) {
+  if (!m.para || m.para === m.quem) return null
+  const original = respondida(m)
+  if (!original) return criar('p', { className: 'citacao' }, criar('b', { textContent: `Para ${m.para === 'dono' ? 'o dono' : nome(m.para)}` }))
+  return criar('button', { className: 'citacao', title: 'Ir para esta mensagem', onclick: () => irPara(original.id) },
+    criar('b', { textContent: `Respondendo ${m.para === 'dono' ? 'ao dono' : `a ${nome(m.para)}`}` }), criar('span', { textContent: original.texto }))
+}
+
+function irPara(id) {
+  if (!$(`m${id}`)) filtrar(filtro)
+  $(`m${id}`)?.scrollIntoView({ block: 'center' })
+  $(`m${id}`)?.animate([{ opacity: 0.3 }, { opacity: 1 }], 700)
+}
+
 function linha(m, anterior) {
   const hora = new Date(m.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
   const relogio = criar('time', { className: 'hora', textContent: hora, dateTime: new Date(m.quando).toISOString() })
-  if (m.quem === 'dono') return criar('li', { className: 'dono' }, criar('div', { className: 'balao' }, m.texto, relogio))
+  if (m.quem === 'dono') return criar('li', { className: 'dono', id: `m${m.id}` }, criar('div', { className: 'balao' }, criar('p', { className: 'quem' }, criar('b', { textContent: 'Você' }), ', dono'), m.texto, relogio), retrato('dono'))
   const [quem, papel] = EQUIPE[m.quem]
-  const seguida = anterior?.quem === m.quem ? ' seguida' : ''
+  const seguida = anterior?.quem === m.quem && anterior.para === m.para ? ' seguida' : ''
   const cabeca = criar('p', { className: 'quem' }, criar('b', { textContent: quem }), `, ${papel}`)
-  return criar('li', { className: `fala ${m.tipo}${seguida}` }, retrato(m.quem),
-    criar('div', { className: 'balao' }, cabeca, selo(m), criar('p', { textContent: m.texto }), ...anexos(m), relogio))
+  return criar('li', { className: `fala ${m.tipo}${seguida}`, id: `m${m.id}` }, retrato(m.quem),
+    criar('div', { className: 'balao' }, cabeca, seguida ? null : citacao(m), selo(m), criar('p', { textContent: m.texto }), ...anexos(m), relogio))
 }
 
 function desenharTudo() {
@@ -140,10 +162,14 @@ function desenharTudo() {
     lista.append(linha(m, hoje === dia ? visiveis[i - 1] : null))
     dia = hoje
   })
-  if (!mensagens.size) {
+  for (const p of enviando) {
+    lista.append(criar('li', { className: 'dono enviando' },
+      criar('div', { className: 'balao' }, p.texto, criar('span', { className: 'hora', textContent: 'Enviando' })), retrato('dono')))
+  }
+  if (!mensagens.size && !enviando.size) {
     lista.append(criar('li', { className: 'vazia' }, 'Diga o que você quer que a equipe construa. A Marta divide o trabalho.',
       ...EXEMPLOS.map((e) => criar('button', { textContent: e, onclick: () => { $('texto').value = e; $('texto').focus() } }))))
-  } else if (!visiveis.length) {
+  } else if (!visiveis.length && !enviando.size) {
     lista.append(criar('li', { className: 'vazia', textContent: `${nome(filtro)} ainda não falou no grupo.` }))
   }
 }
@@ -151,6 +177,7 @@ function desenharTudo() {
 function receber(m) {
   if (mensagens.has(m.id)) return
   const estavaColado = colado
+  if (m.quem === 'dono') enviando.delete([...enviando].find((p) => p.texto === m.texto))
   mensagens.set(m.id, m)
   desenharTudo()
   if (estavaColado || m.quem === 'dono') descer()
@@ -205,9 +232,15 @@ $('escrever').addEventListener('submit', async (evento) => {
   if (!texto) return
   $('texto').value = ''
   if (filtro) filtrar(filtro) // volta para a conversa toda, senão a ordem some da tela
+  const pendente = { texto }
+  enviando.add(pendente)
+  desenharTudo()
+  descer()
   try {
     receber(await enviar('/api/mensagens', { texto }))
   } catch (erro) {
+    enviando.delete(pendente)
+    desenharTudo()
     $('texto').value = texto
     $('situacao').textContent = `A ordem não foi enviada. ${erro.message}`
   }

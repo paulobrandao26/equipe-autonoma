@@ -165,7 +165,7 @@ class Equipe:
             plano["apelido"] = e["plano"]["apelido"]  # mudança no mesmo app continua no mesmo endereço
         plano["apelido"] = re.sub(r"[^a-z0-9]+", "-", plano["apelido"].lower()).strip("-")[:30].strip("-") or "app"
         novo = plano["novo"] or not antes
-        self.grupo.dizer("marta", plano["mensagem"], tipo="plano", plano={k: plano[k] for k in ("nome", "resumo", "criterios")})
+        self.grupo.dizer("marta", plano["mensagem"], tipo="plano", para="dono", plano={k: plano[k] for k in ("nome", "resumo", "criterios")})
         return {
             "plano": plano,
             "pedidos": e["pedidos"][-1:] if novo else e["pedidos"],
@@ -227,7 +227,7 @@ class Equipe:
         novo = {"arquivos": {**e["arquivos"], "api.teste.mjs": r["testes"]}, "roteiro": r["roteiro"]}
         if problemas := conferir("api.teste.mjs", r["testes"]):
             return {**novo, **self._devolver(e, "teo", "teo", problemas, "Meu teste saiu errado. Vou refazer.")}
-        self.grupo.dizer("teo", r["mensagem"], tipo="codigo", arquivos=["api.teste.mjs"])
+        self.grupo.dizer("teo", r["mensagem"], tipo="codigo", para="marta", arquivos=["api.teste.mjs"])
         return {**novo, "volta": None, "testes_prontos": True}
 
     def qa(self, e: Estado) -> dict:
@@ -250,10 +250,10 @@ class Equipe:
                     extra["foto"] = self.grupo.foto(foto)
         if not erro:
             quantos = len(re.findall(r"\btest\s*\(", e["arquivos"]["api.teste.mjs"]))
-            self.grupo.dizer("teo", f"Rodei {quantos} testes da API e usei o app no navegador. Passou tudo.", tipo="aprovado", **extra)
+            self.grupo.dizer("teo", f"Rodei {quantos} testes da API e usei o app no navegador. Passou tudo.", tipo="aprovado", para="marta", **extra)
             return {**novo, "volta": None}
         if extra:
-            self.grupo.dizer("teo", "Foi aqui que o app falhou.", **extra)
+            self.grupo.dizer("teo", "Foi aqui que o app falhou.", para="marta", **extra)
 
         # Na primeira falha o QA aponta. Se continuar falhando, quem desempata é a tech lead.
         falhas_qa = e.get("falhas_qa", 0) + 1
@@ -284,7 +284,7 @@ class Equipe:
             quem = falhas[0]["quem"]
             correcoes = [f"{i['item']} {i['prova']}" for i in falhas if i["quem"] == quem]
             return {**relatorio, **self._devolver(e, "iris", quem, correcoes, mensagem, itens=lista)}
-        self.grupo.dizer("iris", mensagem, tipo="aprovado", itens=lista, arquivos=["relatorio.md"])
+        self.grupo.dizer("iris", mensagem, tipo="aprovado", para="marta", itens=lista, arquivos=["relatorio.md"])
         return {**relatorio, "volta": None}
 
     def _conferir_itens(self, e: Estado) -> tuple[dict[int, dict], str]:
@@ -316,14 +316,14 @@ class Equipe:
 
     def devops(self, e: Estado) -> dict:
         if os.getenv("PUBLICAR_SOZINHO") != "1":
-            self.grupo.dizer("raul", "O pacote está pronto. Só coloco no ar quando o dono escrever publicar.")
+            self.grupo.dizer("raul", "O pacote está pronto. Só coloco no ar quando o dono escrever publicar.", para="marta")
             return {"endereco": ""}
         return self.publicar_agora(e)
 
     def publicar_agora(self, e: Estado) -> dict:
         self.grupo.trabalhando("raul", "publicando o app")
         endereco, mensagem = self.publicar(e["plano"]["apelido"], e["plano"]["nome"], e["arquivos"])
-        self.grupo.dizer("raul", mensagem, tipo="aprovado" if endereco else "fala", endereco=endereco)
+        self.grupo.dizer("raul", mensagem, tipo="aprovado" if endereco else "fala", para="marta", endereco=endereco)
         return {"endereco": endereco}
 
     def entregar(self, e: Estado) -> dict:

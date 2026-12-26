@@ -61,9 +61,16 @@ h1 { font-size: 2.25rem; line-height: 1.05; font-weight: 800; letter-spacing: -.
 .quem { font-size: .9375rem; color: var(--lapis); }
 .quem b { color: var(--tinta); font-weight: 750; }
 .hora { float: right; margin: .375rem 0 0 .75rem; font-size: .75rem; color: var(--lapis); font-variant-numeric: tabular-nums; }
-.dono { justify-self: end; align-self: flex-end; max-width: min(85%, 32rem); }
+.dono { align-self: flex-end; display: flex; gap: .5rem; max-width: min(92%, 34rem); }
+.dono > img { flex: none; width: 40px; height: 40px; border-radius: 50%; }
+.dono .quem { color: var(--tinta); }
 .dono .balao { background: var(--capacete); border-radius: 16px 4px 16px 16px; }
 .dono .hora { color: var(--tinta); }
+
+.citacao { display: block; width: 100%; margin: .25rem 0 .5rem; padding: .375rem .625rem; border-left: 4px solid var(--lapis); border-radius: 6px; background: rgb(20 33 61 / .07); text-align: left; font-size: .875rem; line-height: 1.35; }
+.citacao b { display: block; font-weight: 700; }
+.citacao span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--lapis); }
+.enviando { opacity: .65; }
 
 .selo { display: flex; align-items: center; gap: .375rem; margin: .125rem 0 .375rem; font-weight: 700; font-size: .9375rem; }
 .selo svg { width: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.500; stroke-linecap: round; stroke-linejoin: round; }
