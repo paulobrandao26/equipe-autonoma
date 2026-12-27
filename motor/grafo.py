@@ -10,6 +10,7 @@ from langgraph.graph import END, START, StateGraph
 
 import agentes as a
 from estante import Estante
+from grupo import NA_NUVEM
 from oficina import TELAS, Oficina, conferir
 from pessoas import nome, nomear
 
@@ -124,7 +125,7 @@ class Equipe:
     def ouvir(self, e: Estado) -> None:
         """Responde às perguntas do dono na hora. Só ordem de verdade vai para a fila e muda o app."""
         for texto in self.grupo.ordens_novas():
-            print(f"[dono] {texto[:300]}", flush=True)
+            print("[dono]" if NA_NUVEM else f"[dono] {texto[:300]}", flush=True)  # o registro da nuvem é público
             if AGORA_NAO.match(texto):
                 self.grupo.dizer("marta", "Combinado, não faço nada agora. O que está feito fica guardado.", para="dono")
                 continue
@@ -352,7 +353,7 @@ class Equipe:
 
     def devops(self, e: Estado) -> dict:
         if self.estante and (pasta := self.estante.guardar(e)):
-            self.grupo.dizer("raul", f"Separei o código para guardar em apps/{pasta}, no GitHub privado do dono.", para="marta")
+            self.grupo.dizer("raul", f"Separei o código para guardar em apps/{pasta}, no GitHub do dono.", para="marta")
         if os.getenv("PUBLICAR_SOZINHO") != "1":
             self.grupo.dizer("raul", "O pacote está pronto. Só coloco no ar quando o dono mandar.", para="marta")
             return {"endereco": ""}

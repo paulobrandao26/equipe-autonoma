@@ -7,6 +7,7 @@ import httpx
 
 import pessoas
 
+NA_NUVEM = os.getenv("GITHUB_ACTIONS") == "true"
 PARAR = re.compile(r"^\s*(pare|parar|para tudo|stop)\s*[.!]*\s*$", re.I)
 
 
@@ -30,7 +31,11 @@ class Grupo:
         return r
 
     def dizer(self, quem: str, texto: str, tipo: str = "fala", para: str | None = None, **extra) -> None:
-        print(f"[{quem}/{tipo}] {texto.strip()[:300]}", *extra.get("correcoes", []), sep="\n  - ", flush=True)  # para achar o erro no registro da execução
+        # Na nuvem o registro da execução é público: mostra quem falou, e não o que disse.
+        if NA_NUVEM:
+            print(f"[{quem}/{tipo}]", flush=True)
+        else:
+            print(f"[{quem}/{tipo}] {texto.strip()[:300]}", *extra.get("correcoes", []), sep="\n  - ", flush=True)
         self._enviar("POST", "/api/mensagens", json={"quem": quem, "texto": texto.strip()[:2000] or "Terminei.", "tipo": tipo, "para": para, "extra": extra})
 
     def trabalhando(self, quem: str | None, fazendo: str = "") -> None:

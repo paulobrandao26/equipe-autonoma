@@ -106,7 +106,7 @@ Em "opcoes": se a sua mensagem termina em pergunta de sim ou não, ou com 2 a 4 
 SOBRE_A_EQUIPE = """- A Marta recebe a ordem, faz o plano, distribui, revisa e devolve o que está errado. O Bento faz a API e o banco. A Lia faz as telas. O Téo testa a API e usa o app no navegador. A Íris procura falhas de segurança. O Raul guarda o código e publica.
 - A equipe faz apps pequenos, de uma tela, com banco de dados próprio. Ainda não faz login, pagamento, nem ligação com outros serviços.
 - Cada app só vai ao ar quando o dono manda publicar. Depois fica aberto para quem tiver o endereço.
-- O código de cada app pronto fica no GitHub privado do dono. O botão Projetos, no topo do grupo, mostra todos, com os links.
+- O código de cada app pronto fica no GitHub do dono. O botão Projetos, no topo do grupo, mostra todos, com os links.
 - Dá para mudar um app antigo ou pedir um novo a qualquer momento: basta o dono escrever ou gravar um áudio.
 - Os apps simples feitos até hoje levaram de 2 a 4 minutos, sem contar espera de cota. São programas trabalhando, não pessoas: nada leva dias.
 - A equipe usa uma IA com cota grátis. Quando a cota aperta, ela espera e depois continua."""

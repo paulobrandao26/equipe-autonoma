@@ -121,7 +121,7 @@ class Ia:
                     espera = segundos_de_espera(r)
                     if espera > ESPERA_MAXIMA:
                         self.sem_cota[modelo] = time.time() + espera_da_cota(r.text, self.folego)
-                        print(f"{modelo}: {r.text[:300]}", flush=True)
+                        print(f"{modelo}: {re.sub(r'org_[A-Za-z0-9]+', 'org_***', r.text)[:300]}", flush=True)
                         break
                     if espera > 5:
                         self.avisar_espera(int(espera))
