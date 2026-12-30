@@ -90,8 +90,13 @@ def nome_da_rota(rota: dict) -> str:
     return f"{rota['metodo']} {rota['caminho']}"
 
 
+def nome_da_tabela(tabela: str) -> str:
+    """Às vezes a tabela vem como "gastos(id, valor)", às vezes como o comando inteiro."""
+    return re.sub(r"^\s*CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?", "", tabela, flags=re.I).split("(")[0].strip(" \"`:")
+
+
 def partes_da_api(plano: dict) -> list[tuple[str, str]]:
-    tabelas = [(f"Tabela {t.split('(')[0].strip()}", "Onde os dados ficam guardados") for t in plano["tabelas"]]
+    tabelas = [(f"Tabela {nome_da_tabela(t)}", "Onde os dados ficam guardados") for t in plano["tabelas"]]
     return tabelas + [(f"Rota {nome_da_rota(r)}", ROTA[r["metodo"]]) for r in plano["rotas"]]
 
 

@@ -39,6 +39,8 @@ Cada agente é um pedido ao modelo de IA com um papel, regras e um formato de re
 | Parte | Onde está |
 |---|---|
 | Caminho do trabalho e as voltas (LangGraph) | `motor/grafo.py` |
+| Quem a tech lead chama em cada projeto | `CHAMAVEIS` em `motor/agentes.py` e `ORDEM` em `motor/grafo.py` |
+| Ver a equipe fazer um app com a IA de verdade, sem publicar | `testes/equipe_ao_vivo.py` |
 | O que a tela Fluxo mostra ao vivo | `motor/passos.py` e `nuvem/public/fluxo.js` |
 | A equipe da loja (LangGraph) | `motor/loja.py` |
 | Papel e regras de cada agente | `motor/agentes.py` |

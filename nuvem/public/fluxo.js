@@ -363,8 +363,10 @@ function painel() {
 
 // Quem passou o trabalho fala primeiro, e a pessoa responde no balão de baixo.
 function ordem(e, p) {
-  const o = p?.volta ? { de: p.volta.de, texto: p.volta.motivo } : p?.ordem?.texto && p.ordem, el = $('fx-ordem')
-  el.hidden = !o || e.quem === 'dono'
+  const decide = e.no === 'aprovar' && atual()?.no === 'aprovar' // aqui quem fala é a tech lead, e o dono responde nos botões
+  const o = decide ? { de: 'marta', texto: 'O app está pronto e conferido. Pode ir ao ar?' } : p?.volta ? { de: p.volta.de, texto: p.volta.motivo } : p?.ordem?.texto && p.ordem, el = $('fx-ordem')
+  el.hidden = !o || (e.quem === 'dono' && !decide)
+  $('fx-resposta').hidden = decide
   const chave = el.hidden ? '' : `${p.passo}`
   if (el.dataset.de === chave) return
   el.dataset.de = chave
@@ -373,7 +375,7 @@ function ordem(e, p) {
   for (const x of chave ? [el, $('fx-resposta')] : []) { x.style.animation = 'none'; void x.offsetWidth; x.style.animation = '' } // os balões sobem de novo
 }
 
-const falaDoDono = (no) => (no === 'ideia' ? ultimoPedido() || 'Escreva a sua ideia ali em cima e toque em Iniciar.' : atual()?.no === 'aprovar' ? 'O app está pronto e conferido. Pode ir ao ar?' : DEPOIS_DO_OK.includes(atual()?.no) ? 'Você aprovou, e o app seguiu para a publicação.' : 'Aqui a equipe espera o seu ok antes de publicar.')
+const falaDoDono = (no) => (no === 'ideia' ? ultimoPedido() || 'Escreva a sua ideia ali em cima e toque em Iniciar.' : DEPOIS_DO_OK.includes(atual()?.no) ? 'Você aprovou, e o app seguiu para a publicação.' : 'Aqui a equipe espera o seu ok antes de publicar.')
 
 function relogio() {
   const conta = situacao.quem && !fila.length && !preso && atual() && !atual().fim

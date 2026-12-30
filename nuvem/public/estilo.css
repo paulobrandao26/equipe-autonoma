@@ -353,7 +353,7 @@ pre { overflow: auto; padding: 1rem 1.25rem 1.5rem; font: .875rem/1.55 ui-monosp
 #fx-painel > header div { flex: 1; min-width: 0; }
 #fx-dialogo { display: grid; gap: .625rem; padding: .125rem .875rem .75rem; max-height: 15rem; overflow-y: auto; }
 #fx-ordem, #fx-resposta { display: flex; align-items: flex-end; gap: .625rem; animation: subir .35s cubic-bezier(.2, .9, .3, 1) both; }
-#fx-ordem[hidden] { display: none; }
+#fx-ordem[hidden], #fx-resposta[hidden] { display: none; }
 #fx-resposta { justify-content: flex-end; }
 #fx-ordem:not([hidden]) + #fx-resposta { animation-delay: .55s; }
 @keyframes subir { from { opacity: 0; translate: 0 18px; scale: .94; } }

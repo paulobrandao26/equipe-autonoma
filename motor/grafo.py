@@ -13,7 +13,7 @@ import agentes as a
 from estante import Estante
 from grupo import NA_NUVEM
 from oficina import TELAS, Oficina, conferir
-from passos import Passo, nome_da_rota, nome_do_gesto, nomes_dos_testes, partes_da_api, partes_da_tela
+from passos import Passo, nome_da_rota, nome_da_tabela, nome_do_gesto, nomes_dos_testes, partes_da_api, partes_da_tela
 from pessoas import nome, nomear
 from publicar import vigiar
 
@@ -268,7 +268,7 @@ class Equipe:
             plano["apelido"] = livre
         p.feita("Entender o seu pedido e montar o plano")
         p.feita(f"Dar um nome ao app: {plano['nome']}", plano["resumo"])
-        p.feita(f"Definir o banco: {len(plano['tabelas'])} tabela{'s' * (len(plano['tabelas']) != 1)}", ", ".join(t.split("(")[0].strip() for t in plano["tabelas"]))
+        p.feita(f"Definir o banco: {len(plano['tabelas'])} tabela{'s' * (len(plano['tabelas']) != 1)}", ", ".join(nome_da_tabela(t) for t in plano["tabelas"]))
         p.feita(f"Combinar a API: {len(plano['rotas'])} rota{'s' * (len(plano['rotas']) != 1)}", ", ".join(nome_da_rota(r) for r in plano["rotas"]))
         p.feita("Listar o que o app precisa fazer", ", ".join(plano["criterios"]))
         chamados = self._chamar(e, plano)
@@ -338,7 +338,7 @@ class Equipe:
             plano |= {"tabelas": r["tabelas"][:2], "rotas": r["rotas"]}
         p.feita("Uma tela que conversa com uma API", "A tela nunca mexe no banco direto")
         for t in plano["tabelas"]:
-            p.feita(f"Tabela {t.split('(')[0].strip()}", t)
+            p.feita(f"Tabela {nome_da_tabela(t)}", t)
         for rota in plano["rotas"]:
             p.feita(f"Rota {nome_da_rota(rota)}", "Já estava no plano" if rota in e["plano"]["rotas"] else "Ajustada na arquitetura")
         for d in plano["decisoes"]:
@@ -465,6 +465,8 @@ class Equipe:
         pedidos = e["pedidos"] + ordens
         novo = {**e, "pedidos": pedidos}
         aviso = "\n\nO dono acabou de falar no grupo. Responda a ele na mensagem e cobre isso se couber nesta parte." if ordens else ""
+        if quem == "bento":
+            aviso += "\n\nNesta entrega só existe a API. As telas são da Lia e vêm depois: não cobre nada de tela, texto, visual ou soma que a tela pode fazer."
         visiveis = [n for n in ("api.js", *nomes) if n != "estilo.css"]
         r = self.ia.pedir(
             "marta", f"{a.MARTA}\n{a.REVISAR}{a.documentos('marta')}",
@@ -513,8 +515,9 @@ class Equipe:
         antigos = ["api.teste.mjs"] if (e.get("volta") or {}).get("para") == "teo" else []
         codigo = blocos(e["arquivos"], "api.js", *antigos)
         r = self.ia.pedir("teo", f"{a.TEO}{a.TESTAR_API}{a.documentos('teo')}", f"{self._contexto(e)}\n\n{codigo}{self._correcoes(e, 'teo')}", a.TESTES, teto=2500)
-        novo = {"arquivos": {**e["arquivos"], "api.teste.mjs": r["testes"]}}
-        if problemas := conferir("api.teste.mjs", r["testes"]):
+        testes = re.sub(r"(?<=[\w)])\.body\b", ".corpo", r["testes"])  # engano comum da IA: aqui a resposta vem em "corpo"
+        novo = {"arquivos": {**e["arquivos"], "api.teste.mjs": testes}}
+        if problemas := conferir("api.teste.mjs", testes):
             p.falhou(tarefa, problemas[0])
             p.terminar("Meu teste saiu errado. Vou refazer.", certo=False)
             return {**novo, **self._devolver(e, "teo", "teo", problemas, "Meu teste saiu errado. Vou refazer.")}
@@ -538,7 +541,7 @@ class Equipe:
             p.feita(refazer)
         if not e.get("roteiro"):
             novo |= self._escrever_roteiro({**e, **novo, "volta": e.get("volta")})
-            p.feita(planejar, f"{len(novo['roteiro'])} passos, um por um")
+            p.feita(planejar, f"{min(len(novo['roteiro']), 16)} passos, um por um")
         e = {**e, **novo}
         self.grupo.trabalhando("teo", "rodando os testes")
         extra = {}

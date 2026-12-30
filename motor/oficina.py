@@ -47,6 +47,8 @@ def conferir(nome: str, texto: str) -> list[str]:
             problemas.append("não pode acessar a internet")
         if re.search(r"sql\s*\(\s*`[^`]*\$\{", texto) or re.search(r"sql\s*\(\s*(['\"])(?:(?!\1).)*\1\s*\+", texto):
             problemas.append("monta SQL juntando texto; use ? e passe o valor à parte")
+        if re.search(r"\bDROP\s+TABLE\b", texto, re.I):
+            problemas.append("apaga uma tabela inteira, e os dados do usuário iriam junto; use só CREATE TABLE IF NOT EXISTS")
         for funcao in ("api", "criarTabelas"):
             if not re.search(rf"export\s+(?:async\s+)?(?:function\s+|const\s+){funcao}\b", texto):
                 problemas.append(f"falta exportar a função {funcao}")

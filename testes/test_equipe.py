@@ -109,7 +109,7 @@ def test_ordem_no_meio_chega_a_tech_lead():
 
 @pytest.mark.parametrize("nome,trecho", [
     ("api.js", "import fs from 'node:fs'"), ("api.js", "const x = process.env"), ("api.js", "eval('1')"),
-    ("api.js", "fetch('https://x.com')"), ("api.js", "sql(`SELECT ${corpo.id}`)"), ("api.js", "sql('SELECT ' + corpo.id)"),
+    ("api.js", "fetch('https://x.com')"), ("api.js", "sql('DROP TABLE IF EXISTS itens')"), ("api.js", "sql(`SELECT ${corpo.id}`)"), ("api.js", "sql('SELECT ' + corpo.id)"),
     ("api.js", "[].constructor.constructor('x')()"), ("api.js", "const k = 'gsk_abcdefghijklmnop1234'"),
     ("tela.js", "lista.innerHTML = nome"), ("index.html", "<script>alert(1)</script>"), ("index.html", '<img src="https://x.com/a.png">'),
     ("api.teste.mjs", "import { exec } from 'node:child_process'"),
@@ -312,6 +312,20 @@ def test_teste_que_passa_sem_o_app_nao_vale():
     fim, grupo, _ = rodar(ia)
     assert ia.escritas == 2 and fim["fim"] == "entregue"
     assert ("teo", "devolvido", "teo") in [f[:3] for f in grupo.falas]
+
+
+def test_nome_da_tabela_e_resposta_do_teste():
+    from passos import nome_da_tabela
+
+    assert nome_da_tabela("CREATE TABLE IF NOT EXISTS gastos (id INTEGER)") == nome_da_tabela("gastos(id, valor)") == "gastos"
+
+    class Distraida(ensaio.IaDeEnsaio):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0, **_):
+            r = super().pedir(agente, sistema, mensagem, formato, teto)
+            return {**r, "testes": r["testes"].replace(").corpo", ").body")} if formato is a.TESTES else r
+
+    fim, _, _ = rodar(Distraida())
+    assert fim["fim"] == "entregue" and ".body" not in fim["arquivos"]["api.teste.mjs"]
 
 
 def test_banco_e_rotas_sao_conferidos_sem_ia():
