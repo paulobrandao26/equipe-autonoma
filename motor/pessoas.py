@@ -7,6 +7,7 @@ import re
 
 DE_FABRICA = {
     "marta": ("Marta", "a"), "bento": ("Bento", "o"), "lia": ("Lia", "a"), "teo": ("Téo", "o"), "iris": ("Íris", "a"), "raul": ("Raul", "o"),
+    "olivia": ("Olívia", "a"), "hugo": ("Hugo", "o"), "nara": ("Nara", "a"), "igor": ("Igor", "o"), "elisa": ("Elisa", "a"), "caio": ("Caio", "o"), "otto": ("Otto", "o"),
     "clara": ("Clara", "a"), "davi": ("Davi", "o"), "nina": ("Nina", "a"),
 }  # fmt: skip
 TROCA = {"o": "a", "do": "da", "no": "na", "pelo": "pela", "ao": "à"}

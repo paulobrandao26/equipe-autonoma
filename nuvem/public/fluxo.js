@@ -1,17 +1,39 @@
-// A tela Fluxo: o pedido andando de mão em mão, com a lista de tarefas de cada pessoa. Tudo o que aparece veio de avisos da equipe.
-import { $, comNomes, criar, desenho, enviarOrdem, nome, pedirDaqui, retrato, ultimaParaODono } from './app.js'
+// A tela Fluxo: o pedido andando de mão em mão, com a lista de tarefas de cada pessoa. Tudo o que aparece veio da equipe: dos avisos dela ou das mensagens antigas.
+import { $, comNomes, criar, desenho, enviarOrdem, estaNoFluxo, nome, pedirDaqui, retrato, ultimaParaODono, verConversa } from './app.js'
 import { PESSOAS } from './pessoas.js'
 
-const ETAPAS = [
-  { no: 'planejar', quem: 'marta', titulo: 'Plano', faz: 'Montando o plano do app.' },
-  { no: 'back_end', quem: 'bento', titulo: 'Back-end', faz: 'Escrevendo a API: o banco e as rotas.' },
-  { no: 'revisar_back', quem: 'marta', titulo: 'Revisão da API', faz: 'Conferindo a API do Bento, rota por rota.' },
-  { no: 'front_end', quem: 'lia', titulo: 'Front-end', faz: 'Desenhando as telas e ligando na API.' },
-  { no: 'revisar_front', quem: 'marta', titulo: 'Revisão da tela', faz: 'Conferindo a tela da Lia com o plano.' },
-  { no: 'qa', quem: 'teo', titulo: 'Testes', faz: 'Tentando quebrar o app, como um usuário faria.' },
-  { no: 'seguranca', quem: 'iris', titulo: 'Segurança', faz: 'Procurando falhas antes de publicar.' },
-  { no: 'devops', quem: 'raul', titulo: 'Publicação', faz: 'Preparando o app para ir ao ar.' },
+// As quatro fases, na ordem do trabalho. O dono também tem a vez dele: a ideia e a aprovação.
+// opc: a tech lead só chama quando o projeto precisa. faz: o que a pessoa responde quando recebe a ordem.
+const FASES = [
+  { nome: 'Planejar', texto: 'Decidir o que fazer e como saber que ficou pronto.', etapas: [
+    { no: 'ideia', quem: 'dono', titulo: 'A sua ideia' },
+    { no: 'planejar', quem: 'marta', titulo: 'Plano', faz: 'Certo. Vou montar o plano e escolher quem precisa entrar.' },
+    { no: 'requisitos', quem: 'olivia', opc: true, titulo: 'Requisitos', faz: 'Certo. Vou escrever o que o app faz e como conferir cada ponto.' },
+    { no: 'arquitetura', quem: 'hugo', opc: true, titulo: 'Arquitetura', faz: 'Certo. Vou ver se as partes do sistema dão conta de tudo.' },
+    { no: 'telas', quem: 'nara', opc: true, titulo: 'Desenho da tela', faz: 'Certo. Vou desenhar a tela pensando em quem usa com uma mão só.' },
+  ] },
+  { nome: 'Construir', texto: 'Escrever o app em cima do que foi planejado.', etapas: [
+    { no: 'testes_antes', quem: 'teo', titulo: 'Testes escritos antes', faz: 'Certo. Escrevo os testes agora, antes de existir código.' },
+    { no: 'banco', quem: 'igor', opc: true, titulo: 'Banco de dados', faz: 'Certo. Vou montar as tabelas e testar em um banco vazio.' },
+    { no: 'back_end', quem: 'bento', titulo: 'Back-end', faz: 'Certo. Vou programar a parte de dentro, até os testes passarem.' },
+    { no: 'revisar_back', quem: 'marta', titulo: 'Revisão da API', faz: 'Recebi. Vou chamar rota por rota e comparar com o plano.' },
+    { no: 'front_end', quem: 'lia', titulo: 'Front-end', faz: 'Certo. Vou fazer a parte que você vê e toca, ligada na API.' },
+    { no: 'revisar_front', quem: 'marta', titulo: 'Revisão da tela', faz: 'Recebi. Vou comparar a tela com o plano.' },
+  ] },
+  { nome: 'Garantir', texto: 'Conferir tudo antes de ir ao ar.', etapas: [
+    { no: 'codigo_limpo', quem: 'elisa', opc: true, titulo: 'Código limpo', faz: 'Certo. Vou ler o código como quem vai mexer nele depois.' },
+    { no: 'qa', quem: 'teo', titulo: 'Testes rodando', faz: 'Certo. Vou rodar os testes e usar o app no navegador.' },
+    { no: 'seguranca', quem: 'iris', titulo: 'Segurança', faz: 'Certo. Vou procurar uma brecha, como faria um invasor.' },
+    { no: 'documentar', quem: 'caio', opc: true, titulo: 'Guia de uso', faz: 'Certo. Vou explicar o app para quem nunca viu.' },
+    { no: 'aprovar', quem: 'dono', titulo: 'A sua aprovação' },
+  ] },
+  { nome: 'Operar', texto: 'Colocar no ar e ver se está de pé.', etapas: [
+    { no: 'devops', quem: 'raul', titulo: 'Publicação', faz: 'Certo. Vou colocar o app no ar e abrir o endereço.' },
+    { no: 'monitorar', quem: 'otto', titulo: 'Monitoramento', faz: 'Certo. Vou abrir o app como um visitante e medir o tempo.' },
+  ], depois: ['Contexto da IA', 'Respostas da IA', 'Economia de tokens', 'Limites da IA'] },
 ]
+const ETAPAS = FASES.flatMap((f, i) => f.etapas.map((e) => ({ ...e, fase: i })))
+const EXEMPLOS = { 'Lista de compras': 'Quero um app de lista de compras', 'Gastos do mês': 'Quero um app para anotar meus gastos do mês', 'Tarefas do dia': 'Quero uma lista de tarefas do dia' }
 const etapa = (no) => ETAPAS.find((e) => e.no === no)
 const calmo = matchMedia('(prefers-reduced-motion: reduce)')
 const espere = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -28,24 +50,59 @@ let desde = 0
 
 // A tela mostra devagar o que a equipe faz depressa: enquanto há o que mostrar, o trabalho ainda está vivo aqui.
 const vivo = () => Boolean(situacao.quem || fila.length || tocando)
-const aberto = () => $('fluxo').open
+const aberto = () => estaNoFluxo()
 const atual = () => [...visto.values()].at(-1)
 const tijolo = (no) => document.querySelector(`#fx-etapas [data-no="${no}"]`)
 
 // ---------- o que chega ----------
-export function trocarFluxo(passos) {
+export function trocarFluxo(passos, mensagens, agora) {
+  if (tocando && passos.length && passos.at(-1).passo === [...dados.keys()].at(-1)) return // a ligação caiu e voltou, e nada mudou
   vez++
-  dados = new Map(passos.map((p) => [p.passo, p]))
+  situacao = agora
+  const lidos = passos.map(situarPasso)
+  // Trabalhos de antes desta tela não têm passos guardados: eles são contados pelas mensagens da conversa.
+  if (!passos[0]?.inicio) lidos.unshift(...pelasMensagens(mensagens).filter((p) => !passos.length || p.no !== 'devops'))
+  dados = new Map(lidos.map((p) => [p.passo, p]))
   visto = new Map(dados)
   fila = []
   tocando = false
   preso = null
+  // Trabalho terminado abre no mapa inteiro. Só abre alguém quando há o que ver agora.
+  fechado = !situacao.quem
+  desenhado = ''
   limparEstrada()
   if (aberto()) mostrar()
 }
 
-export function receberPasso(p) {
-  if (p.inicio && !dados.has(p.passo)) dados = new Map()
+// O pacote pronto fica com o dono, na aprovação, até ele tocar em Publicar.
+const situarPasso = (p) => (p.no === 'devops' && p.tarefas.some((t) => t.s === 'espera') ? { ...p, no: 'aprovar', quem: 'dono' } : p)
+
+function pelasMensagens(mensagens) {
+  const passos = []
+  const feitas = (nomes, s = 'feita') => (nomes ?? []).map((n) => ({ nome: n, nota: '', s }))
+  for (const m of mensagens) {
+    if (m.tipo === 'plano') passos.length = 0
+    const no = m.tipo === 'plano' ? 'planejar'
+      : m.tipo === 'codigo' ? { bento: 'back_end', lia: 'front_end' }[m.quem]
+        : m.quem === 'raul' && m.extra.endereco ? 'devops'
+          : m.tipo === 'entrega' && !m.extra.endereco ? 'aprovar'
+            : ['aprovado', 'devolvido'].includes(m.tipo) && (m.quem === 'marta' ? { bento: 'revisar_back', lia: 'revisar_front' }[m.para] : { teo: 'qa', iris: 'seguranca' }[m.quem])
+    if (!no || (!passos.length && no !== 'planejar')) continue
+    const antes = passos.at(-1), ruim = m.tipo === 'devolvido'
+    const itens = m.extra.itens?.map((i) => ({ nome: i.item, nota: i.prova, s: { passou: 'feita', falhou: 'ruim' }[i.situacao] ?? 'pulada' }))
+    passos.push({
+      passo: m.id, no, quem: no === 'aprovar' ? 'dono' : m.quem, fim: ruim ? 'ruim' : 'certo', fala: m.texto, inicio: no === 'planejar',
+      volta: antes?.fim === 'ruim' && ['back_end', 'front_end'].includes(no) ? { de: antes.quem, motivo: antes.tarefas.find((t) => t.s === 'ruim')?.nome ?? antes.fala } : null,
+      tarefas: itens ?? [...feitas(m.extra.plano?.criterios), ...feitas(m.extra.arquivos?.map((a) => `Escrever ${a}`)), ...feitas(m.extra.correcoes, 'ruim'), ...(no === 'aprovar' ? [{ nome: 'Colocar no ar', nota: 'Só quando você tocar em Publicar', s: 'espera' }] : [])],
+    })
+  }
+  return passos
+}
+
+export function receberPasso(novo) {
+  const p = situarPasso(novo)
+  if (p.inicio && !dados.has(p.passo)) { dados = new Map(); fechado = false; preso = null }
+  if (!dados.has(p.passo) && aberto() && !preso) fechado = false
   dados.set(p.passo, p)
   if (!aberto() || document.hidden) {
     visto = new Map(dados)
@@ -88,19 +145,31 @@ async function tocar() {
 
 // ---------- o mapa ----------
 function montar() {
-  $('fx-etapas').replaceChildren(...ETAPAS.map((e) => {
-    const b = criar('button', { onclick: () => olhar(e.no) }, retrato(e.quem), criar('span', {}, criar('b', { textContent: e.titulo }), criar('small', { textContent: nome(e.quem) }), criar('i')))
-    b.dataset.no = e.no
-    return criar('li', {}, b)
-  }))
+  let n = 0
+  $('fx-etapas').replaceChildren(...FASES.map((f) => criar('section', { className: 'fase' }, criar('h2', { textContent: f.nome }), criar('p', { textContent: f.texto }),
+    criar('ol', {}, ...f.etapas.map((e) => {
+      const b = criar('button', { onclick: () => olhar(e.no) }, retrato(e.quem), criar('span', {}, criar('b', {}, criar('em', { textContent: ++n }), criar('span', { className: 'so-leitor', textContent: '. ' }), e.titulo), criar('small', { textContent: e.quem === 'dono' ? 'Você' : `${nome(e.quem)}, ${PESSOAS[e.quem].papel}` }), criar('i')))
+      b.dataset.no = e.no
+      return criar('li', {}, b)
+    })),
+    f.depois && criar('div', { className: 'depois' }, criar('b', { textContent: 'Especialistas de IA' }), criar('small', { textContent: 'Ainda não trabalham aqui. Entram quando a equipe fizer apps com IA dentro.' }), criar('ul', {}, ...f.depois.map((d) => criar('li', { textContent: d })))))))
 }
 
+const DEPOIS_DO_OK = ['devops', 'monitorar']
+// Quem a tech lead não chamou para este projeto. Enquanto o plano não sai, ninguém está de fora.
+function ficouFora(no) {
+  const e = etapa(no), plano = [...visto.values()].findLast((p) => p.no === 'planejar')
+  return e.opc ? Boolean(plano?.fim) && !plano.chamados?.includes(e.quem) : no === 'testes_antes' && Boolean(plano?.fim) && !plano.chamados
+}
+const noCaminho = () => ETAPAS.filter((e) => !ficouFora(e.no))
 function estado(no) {
+  if (no === 'ideia') return visto.size || situacao.quem ? ['pronto', 'Pronto'] : ['vez', 'Comece aqui']
   const p = [...visto.values()].findLast((x) => x.no === no)
-  if (!p) return ['espera', '']
+  if (!p && ficouFora(no)) return ['fora', 'Não foi preciso']
+  if (!p) return no === 'aprovar' && DEPOIS_DO_OK.includes(atual()?.no) ? ['pronto', 'Aprovado'] : ['espera', '']
   if (!p.fim) return !vivo() ? ['parou', 'Parou aqui'] : p.volta ? ['agora', 'Corrigindo'] : ['agora', 'Trabalhando']
-  if (p.tarefas.some((t) => t.s === 'espera')) return ['vez', 'Falta você']
-  return p.fim === 'ruim' ? ['voltou', no === 'devops' ? 'Falhou' : 'Devolveu'] : ['pronto', 'Pronto']
+  if (no === 'aprovar') return DEPOIS_DO_OK.includes(atual().no) ? ['pronto', 'Aprovado'] : ['vez', 'Falta você']
+  return p.fim === 'ruim' ? ['voltou', DEPOIS_DO_OK.includes(no) ? 'Falhou' : 'Devolveu'] : ['pronto', 'Pronto']
 }
 
 function mostrar() {
@@ -113,8 +182,16 @@ function mostrar() {
   }
   // Ao vivo, o que a tela mostra pode estar alguns segundos atrás da equipe: o texto acompanha a tela.
   $('fx-situacao').textContent = vivo() ? (agora && (!agora.fim || fila.length || tocando) ? agora.fim ? `${nome(agora.quem)} ${agora.fim === 'ruim' ? 'devolveu o trabalho' : 'passou adiante'}` : `Agora com ${nome(agora.quem)}: ${etapa(agora.no).titulo}` : situacao.quem ? `${nome(situacao.quem)} está ${situacao.fazendo}` : 'Terminando') : visto.size ? 'Equipe esperando a sua ordem' : 'Mande uma ideia e veja a equipe trabalhar'
-  $('fx-vivo').hidden = !(vivo() && (preso || fechado))
+  $('fx-vivo').hidden = !(preso || fechado)
+  $('fx-andamento').hidden = !vivo()
+  const nos = noCaminho(), onde = agora ? nos.findIndex((e) => e.no === agora.no) : 0
+  $('fx-pedido').textContent = ultimoPedido() || 'Pedido em andamento'
+  $('fx-etapa').textContent = situacao.quem && !agora ? 'A equipe está chegando. Leva cerca de um minuto.' : `${$('fx-situacao').textContent}. Etapa ${onde + 1} de ${nos.length}, fase ${FASES[nos[onde].fase].nome}.`
+  $('fx-barra').style.width = `${(100 * (onde + 1)) / nos.length}%`
+  $('fx-parar').hidden = !situacao.quem
   $('fx-pedir').hidden = vivo() || Boolean(ultimaParaODono()?.opcoes)
+  $('fx-exemplos').hidden = visto.size > 0
+  $('fx-lider').textContent = nome('marta')
   $('fx-rotulo').textContent = visto.size ? 'Peça uma mudança ou um app novo' : 'Qual é a sua ideia?'
   linhas()
   pergunta()
@@ -125,18 +202,21 @@ const caixa = (el) => {
   const m = $('fx-mapa').getBoundingClientRect(), r = el.getBoundingClientRect()
   return { x: r.left - m.left, y: r.top - m.top, r: r.right - m.left, b: r.bottom - m.top, cx: (r.left + r.right) / 2 - m.left, cy: (r.top + r.bottom) / 2 - m.top }
 }
-// A linha normal passa entre as placas; a que volta ou pula etapas faz uma curva por cima.
+// A linha normal desce pela fase e passa por fora para a seguinte. A que volta ou pula etapas faz uma curva por cima.
 function caminho(de, para) {
   const a = caixa(tijolo(de)), b = caixa(tijolo(para))
   const i = ETAPAS.findIndex((e) => e.no === de), j = ETAPAS.findIndex((e) => e.no === para)
-  if (j === i + 1) {
-    if (Math.abs(a.cy - b.cy) < 20) return `M${a.r} ${a.cy}H${b.x}`
-    return `M${a.cx} ${a.b}V${(a.b + b.y) / 2}H${b.cx}V${b.y}`
+  const juntos = Math.abs(a.cx - b.cx) < 20
+  if (j > i && ETAPAS.slice(i + 1, j).every((e) => ficouFora(e.no))) {
+    if (juntos && ETAPAS[i].fase === ETAPAS[j].fase) return `M${a.cx} ${a.b}V${b.y}`
+    if (juntos) return `M${a.x} ${a.cy}H${a.x - 11}V${b.cy}H${b.x}`
+    const dir = b.x > a.x, meio = dir ? b.x - 24 : b.r + 24
+    return `M${dir ? a.r : a.x} ${a.cy}H${meio}V${b.cy}H${dir ? b.x : b.r}`
   }
-  const sobe = Math.min(a.y, b.y) - 26
-  if (Math.abs(a.cy - b.cy) < 20) return `M${a.cx} ${a.y}C${a.cx} ${sobe} ${b.cx} ${sobe} ${b.cx} ${b.y}`
-  if (Math.abs(a.cx - b.cx) < 20) return `M${a.r} ${a.cy}C${a.r + 26} ${a.cy} ${b.r + 26} ${b.cy} ${b.r} ${b.cy}`
-  return a.cy > b.cy ? `M${a.cx} ${a.y}C${a.cx} ${b.b + 10} ${b.cx} ${a.y - 10} ${b.cx} ${b.b}` : `M${a.cx} ${a.b}C${a.cx} ${b.y - 10} ${b.cx} ${a.b + 10} ${b.cx} ${b.y}`
+  const folga = Math.min(30, $('fx-mapa').clientWidth - a.r + 6)
+  if (juntos) return `M${a.r} ${a.cy}C${a.r + folga} ${a.cy} ${b.r + folga} ${b.cy} ${b.r} ${b.cy}`
+  const esq = a.cx > b.cx
+  return `M${esq ? a.x : a.r} ${a.cy}C${esq ? a.x - 80 : a.r + 80} ${a.cy} ${esq ? b.r + 80 : b.x - 80} ${b.cy} ${esq ? b.r : b.x} ${b.cy}`
 }
 const curto = (t) => (t.length > 120 ? `${t.slice(0, 117).replace(/\s+\S*$/, '')}...` : t)
 function traco(d, classe) {
@@ -146,8 +226,9 @@ function traco(d, classe) {
   return p
 }
 function linhas() {
-  const passou = new Set([...visto.values()].filter((p) => p.fim === 'certo').map((p) => p.no))
-  $('fx-linhas').replaceChildren(...ETAPAS.slice(1).map((e, i) => traco(caminho(ETAPAS[i].no, e.no), passou.has(ETAPAS[i].no) ? 'cheia' : '')))
+  const nos = noCaminho()
+  const passou = new Set([...visto.values()].filter((p) => p.fim === 'certo' && p.no !== 'aprovar').map((p) => p.no))
+  $('fx-linhas').replaceChildren(...nos.slice(1).map((e, i) => traco(caminho(nos[i].no, e.no), passou.has(nos[i].no) || (i === 0 && visto.size) || (nos[i].no === 'aprovar' && passou.has('devops')) ? 'cheia' : '')))
 }
 function limparEstrada() {
   $('fx-volta').replaceChildren()
@@ -198,13 +279,21 @@ function passagens(no) {
 }
 
 // O painel abre embaixo da placa de quem está com o pedido, e a tela acompanha.
-function pousar(no, el = $('fx-painel')) {
-  const t = caixa(tijolo(no)), largura = $('fx-mapa').clientWidth, topo = t.b + 14
+function encostar(no) {
+  const el = $('fx-painel'), t = caixa(tijolo(no)), largura = $('fx-mapa').clientWidth, topo = t.b + 14
+  // Cabe na tela junto com a placa da pessoa. Na aprovação ele encolhe, para os botões ficarem à vista.
+  const cabe = `${Math.max(300, Math.min(540, $('fx-corpo').clientHeight - (t.b - t.y) - $('fx-andamento').offsetHeight - 52))}px`
+  el.style.height = no === 'aprovar' || no === 'ideia' ? 'auto' : cabe
+  el.style.maxHeight = cabe
   el.style.top = `${topo}px`
   el.style.left = `${Math.max(0, Math.min(t.cx - el.offsetWidth / 2, largura - el.offsetWidth))}px`
   $('fx-mapa').style.minHeight = `${topo + el.offsetHeight + 24}px`
-  const c = $('fx-corpo')
-  if (vivo() || preso) c.scrollTo({ top: $('fx-mapa').offsetTop - c.offsetTop + t.y - 14, behavior: calmo.matches ? 'auto' : 'smooth' })
+  return t
+}
+function pousar(no) {
+  const t = encostar(no), c = $('fx-corpo')
+  const fixo = $('fx-andamento').offsetHeight
+  c.scrollTo({ top: c.scrollTop + $('fx-mapa').getBoundingClientRect().top - c.getBoundingClientRect().top + t.y - 14 - (fixo && fixo + 8), behavior: calmo.matches ? 'auto' : 'smooth' })
 }
 
 let escrito = '', escrevendo = 0
@@ -228,18 +317,22 @@ function painel() {
   $('fx-mapa').classList.toggle('embaca', !el.hidden && !el.classList.contains('saiu'))
   if (el.hidden) return void ($('fx-mapa').style.minHeight = '')
   const e = etapa(no), ps = passagens(no), p = ps.at(-1), trabalhando = p && !p.fim && vivo()
-  if (desenhado !== `${no} ${p?.passo}`) {
+  const chegou = desenhado !== `${no} ${p?.passo}`
+  if (chegou) {
     escrito = ''
     $('fx-lista').replaceChildren()
     $('fx-foto').replaceChildren(retrato(e.quem))
     $('fx-nome').textContent = nome(e.quem)
-    $('fx-papel').textContent = PESSOAS[e.quem].papel.toLowerCase() === e.titulo.toLowerCase() ? e.titulo : `${PESSOAS[e.quem].papel}. ${e.titulo}`
+    const papel = e.quem === 'dono' ? '' : PESSOAS[e.quem].papel
+    $('fx-papel').textContent = !papel || papel.toLowerCase() === e.titulo.toLowerCase() ? e.titulo : `${papel[0].toUpperCase()}${papel.slice(1)}. ${e.titulo}`
     desenhado = `${no} ${p?.passo}`
-    pousar(no, el)
   }
+  ordem(e, p)
   const naEspera = trabalhando && /^esperando a vez/.test(situacao.fazendo ?? '')
-  escrever($('fx-fala'), comNomes(!p ? 'Ainda não chegou a minha vez.' : naEspera ? `Estou ${situacao.fazendo}. Já continuo.` : p.fim ? p.fala || 'Terminei a minha parte.' : e.faz))
+  escrever($('fx-fala'), comNomes(e.quem === 'dono' ? falaDoDono(no) : !p ? (ficouFora(no) ? `${PESSOAS[e.quem].faz} Este projeto não precisou.` : `${PESSOAS[e.quem].faz} Ainda não chegou a minha vez.`) : naEspera ? `Estou ${situacao.fazendo}. Já continuo.` : p.fim ? p.fala || 'Terminei a minha parte.' : e.faz))
   $('fx-balao').classList.toggle('ruim', p?.fim === 'ruim')
+  const resposta = no === 'aprovar' && !vivo() && ultimaParaODono()?.opcoes
+  $('fx-botoes').replaceChildren(...(resposta ? [resposta] : []))
 
   const itens = ps.flatMap((x, i) => [
     ...(x.volta ? [Object.assign(criar('li', { className: 'motivo' }, criar('b', { textContent: `${nome(x.volta.de)} devolveu` }), criar('small', { textContent: comNomes(x.volta.motivo) })), { chave: `v${x.passo}` })] : []),
@@ -260,12 +353,27 @@ function painel() {
   const todas = ps.flatMap((x) => x.tarefas), prontas = todas.filter((t) => ['feita', 'pulada'].includes(t.s)).length
   $('fx-conta').textContent = todas.length ? `${prontas} de ${todas.length} tarefas prontas` : ''
   relogio()
+  if (chegou) pousar(no) // só depois de cheio: os botões também contam na altura
   const alvo = lista.querySelector('[data-s=agora], [data-s=parou]') ?? (p?.fim === 'ruim' ? [...lista.querySelectorAll('[data-s=ruim]')].at(-1) : p?.fim ? null : lista.lastElementChild)
   if (alvo) {
     const rola = $('fx-rola'), cima = alvo.offsetTop - rola.clientHeight * 0.55
     rola.scrollTo({ top: Math.max(0, cima), behavior: calmo.matches ? 'auto' : 'smooth' })
   }
 }
+
+// Quem passou o trabalho fala primeiro, e a pessoa responde no balão de baixo.
+function ordem(e, p) {
+  const o = p?.volta ? { de: p.volta.de, texto: p.volta.motivo } : p?.ordem?.texto && p.ordem, el = $('fx-ordem')
+  el.hidden = !o || e.quem === 'dono'
+  const chave = el.hidden ? '' : `${p.passo}`
+  if (el.dataset.de === chave) return
+  el.dataset.de = chave
+  el.classList.toggle('ruim', Boolean(p?.volta))
+  if (chave) el.replaceChildren(retrato(o.de), criar('p', {}, criar('b', { textContent: o.de === 'dono' ? 'Você' : nome(o.de) }), criar('span', { textContent: comNomes(o.texto) })))
+  for (const x of chave ? [el, $('fx-resposta')] : []) { x.style.animation = 'none'; void x.offsetWidth; x.style.animation = '' } // os balões sobem de novo
+}
+
+const falaDoDono = (no) => (no === 'ideia' ? ultimoPedido() || 'Escreva a sua ideia ali em cima e toque em Iniciar.' : atual()?.no === 'aprovar' ? 'O app está pronto e conferido. Pode ir ao ar?' : DEPOIS_DO_OK.includes(atual()?.no) ? 'Você aprovou, e o app seguiu para a publicação.' : 'Aqui a equipe espera o seu ok antes de publicar.')
 
 function relogio() {
   const conta = situacao.quem && !fila.length && !preso && atual() && !atual().fim
@@ -275,7 +383,8 @@ setInterval(() => aberto() && relogio(), 1000)
 
 // ---------- o que espera o dono ----------
 function pergunta() {
-  const m = !vivo() && ultimaParaODono()
+  const ultima = !vivo() && ultimaParaODono()
+  const m = ultima && !(ultima.opcoes && !fechado && (preso ?? atual()?.no) === 'aprovar') && ultima // na aprovação, os botões já estão no painel
   $('fx-pergunta').hidden = !m
   if (m && $('fx-pergunta').dataset.de !== String(m.id)) $('fx-corpo').scrollTo({ top: 0, behavior: 'smooth' })
   $('fx-pergunta').dataset.de = m ? m.id : ''
@@ -290,33 +399,43 @@ function olhar(no) {
   mostrar()
 }
 
+// A tela apareceu: mostra logo o ponto em que o trabalho está, sem repetir o que passou.
 export function abrirFluxo() {
-  if (aberto()) return
   montar()
+  vez++
+  tocando = false
   visto = new Map(dados)
   fila = []
   preso = null
-  fechado = false
+  fechado = !situacao.quem && atual()?.no !== 'aprovar'
   desenhado = ''
-  $('fluxo').showModal()
-  $('fx-voltar').focus({ preventScroll: true })
+  limparEstrada()
   mostrar()
 }
 
-export function ligarFluxo() {
-  $('ver-fluxo').addEventListener('click', abrirFluxo)
-  $('fx-voltar').addEventListener('click', () => $('fluxo').close())
-  $('fluxo').addEventListener('close', () => { vez++; tocando = false; limparEstrada() })
-  $('fx-fechar').addEventListener('click', () => { fechado = true; preso = null; mostrar() })
+let ultimoPedido = () => ''
+export function ligarFluxo(pedido) {
+  ultimoPedido = pedido
+  montar()
+  $('fx-conversa').addEventListener('click', verConversa)
+  $('fx-conversas').addEventListener('click', () => $('abrir-conversas').click())
+  $('fx-parar').addEventListener('click', () => $('parar').click())
+  $('fx-fechar').addEventListener('click', () => { fechado = true; preso = null; mostrar(); $('fx-corpo').scrollTo({ top: 0, behavior: calmo.matches ? 'auto' : 'smooth' }) })
   $('fx-vivo').addEventListener('click', () => { fechado = false; preso = null; desenhado = ''; mostrar() })
+  $('fx-exemplos').append(...Object.entries(EXEMPLOS).map(([texto, pedido]) => criar('button', { type: 'button', textContent: texto, onclick: () => { $('fx-ideia').value = pedido; $('fx-ideia').focus() } })))
   $('fx-pedir').addEventListener('submit', (e) => {
     e.preventDefault()
-    const texto = $('fx-ideia').value.trim()
+    const ideia = $('fx-ideia').value.trim(), texto = ideia && $('fx-todos').checked ? `${ideia.replace(/[.!\s]*$/, '')}. Chame a equipe inteira.` : ideia
     if (!texto) return $('fx-ideia').focus()
     $('fx-ideia').value = ''
+    $('fx-todos').checked = false
     enviarOrdem(texto)
   })
-  new ResizeObserver(() => { if (aberto()) { linhas(); if (!$('fx-painel').hidden) { const no = preso ?? atual()?.no; const t = caixa(tijolo(no)); $('fx-painel').style.top = `${t.b + 14}px` } } }).observe($('fx-mapa'))
+  new ResizeObserver(() => {
+    if (!aberto() || !$('fx-mapa').clientWidth) return
+    linhas()
+    if (!$('fx-painel').hidden) encostar(preso ?? atual()?.no)
+  }).observe($('fx-mapa'))
 }
 
 export const buscarFluxo = () => pedirDaqui('/api/fluxo')

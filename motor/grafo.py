@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sqlite3
 import textwrap
 from typing import TypedDict
 
@@ -14,10 +15,17 @@ from grupo import NA_NUVEM
 from oficina import TELAS, Oficina, conferir
 from passos import Passo, nome_da_rota, nome_do_gesto, nomes_dos_testes, partes_da_api, partes_da_tela
 from pessoas import nome, nomear
+from publicar import vigiar
 
 PUBLICAR = re.compile(r"^\s*(pode\s+)?(publicar|publica|publique)\s*[.!]*\s*$", re.I)
 AGORA_NAO = re.compile(r"^\s*(não publicar|deixar para depois)\s*[.!]*\s*$", re.I)
 NAO_SEI = re.compile(r"^\s*(eu\s+)?não sei\b.{0,15}$", re.I)
+SO_PARA_ALGUNS = ("mensagem", "novo", "apelido", "chamados", "decisoes", "desenho", "banco")  # partes do plano que não vão na pergunta de todos
+ORDENS = {
+    "teo": "Téo, teste o app como um usuário faria e tente quebrar.",
+    "iris": "Íris, procure falhas de segurança antes de publicar.",
+    "raul": "Raul, junte tudo e deixe pronto para publicar.",
+}
 MAX_VOLTAS = 3  # devoluções para a mesma pessoa antes de chamar o dono
 
 
@@ -30,8 +38,11 @@ class Estado(TypedDict, total=False):
     volta: dict | None  # {"para": quem refaz, "correcoes": [...]}; None = pode seguir
     achados: list[str]  # falhas de segurança já encontradas neste pedido
     voltas: dict[str, int]  # quantas vezes cada um já teve de refazer
+    chamados: list[str]  # quem a tech lead chamou além da equipe de sempre
     front_feito: bool
     testes_prontos: bool  # os testes não mudam entre uma volta e outra, senão o alvo se move
+    limpeza: list[dict]  # o que a revisora de código pediu para arrumar
+    limpo: bool
     falhas_qa: int
     endereco: str
     fim: str  # "entregue" | "ajuda"
@@ -97,6 +108,42 @@ def conferir_rotas(plano: dict, arquivos: dict[str, str], aviso=lambda rota, sta
     return problemas
 
 
+# Uma API vazia: os testes escritos antes têm de falhar nela. Se passam, não testam nada.
+API_VAZIA = "export function criarTabelas() {}\nexport async function api() {\n  return { status: 501, corpo: { erro: 'Ainda não existe.' } }\n}\n"
+
+
+def conferir_banco(comandos: list[str]) -> list[str]:
+    """Cria as tabelas de verdade em um banco vazio. Devolve o que deu errado."""
+    problemas, banco = [], sqlite3.connect(":memory:")
+    for comando in comandos:
+        if not re.match(r"\s*CREATE\s+(TABLE|(UNIQUE\s+)?INDEX)\s+IF\s+NOT\s+EXISTS\b", comando, re.I):
+            problemas.append(f"Só vale criar tabela ou índice: {comando[:120]}")
+            continue
+        try:
+            banco.execute(comando)
+        except (sqlite3.Error, sqlite3.Warning) as erro:
+            problemas.append(f"{comando[:120]}: {erro}")
+    banco.close()
+    return problemas
+
+
+def rotas_em_ordem(rotas: list[dict]) -> bool:
+    """O desenho do arquiteto só vale se cada rota pode mesmo ser chamada."""
+    for r in rotas:
+        try:
+            json.loads(r["exemplo_corpo"] or "null")
+        except ValueError:
+            return False
+        if not r["caminho"].startswith("/api/") or r["sucesso"] not in (200, 201, 204):
+            return False
+    return 1 <= len(rotas) <= 6
+
+
+def guia_de_uso(plano: dict, guia: dict) -> str:
+    partes = (("Como usar", "como_usar"), ("O que foi feito neste pedido", "mudou"), ("O que o app não faz", "limites"))
+    return f"# Guia: {plano['nome']}\n\n{plano['resumo']}\n\n" + "\n\n".join(f"## {t}\n\n" + "\n".join(f"{f'{n}.' if c == 'como_usar' else '-'} {x}" for n, x in enumerate(guia[c], 1)) for t, c in partes if guia[c]) + "\n"
+
+
 def situacao(e: Estado) -> str:
     """O que a Marta sabe quando o dono pergunta. São fatos do programa, não lembrança da IA."""
     if not e.get("plano"):
@@ -110,7 +157,7 @@ def situacao(e: Estado) -> str:
         fase = f"Em andamento. Voltou para {nome(volta['para'])} refazer: {textwrap.shorten(volta['correcoes'][0], 300, placeholder='...')}"
     else:
         fase = "Em andamento."
-    feito = [parte for parte, chave in (("API", "api.js"), ("telas", "tela.js"), ("testes", "api.teste.mjs"), ("relatório de segurança", "relatorio.md")) if arquivos.get(chave)]
+    feito = [parte for parte, chave in (("API", "api.js"), ("telas", "tela.js"), ("testes", "api.teste.mjs"), ("relatório de segurança", "relatorio.md"), ("guia de uso", "guia.md")) if arquivos.get(chave)]
     return "\n".join([
         f"App: {e['plano']['nome']}. {e['plano']['resumo']}",
         f"Fase: {fase}",
@@ -121,8 +168,9 @@ def situacao(e: Estado) -> str:
 
 
 class Equipe:
-    def __init__(self, ia, grupo, publicar, estante: Estante | None = None):
-        self.ia, self.grupo, self.publicar, self.estante = ia, grupo, publicar, estante
+    def __init__(self, ia, grupo, publicar, estante: Estante | None = None, vigiar=vigiar):
+        self.ia, self.grupo, self.publicar, self.estante, self.vigiar = ia, grupo, publicar, estante, vigiar
+        self.entregue = ("", "")  # quem acabou de entregar, e o que disse a quem vem depois
         self.fila: list[str] = []  # ordens já lidas que ainda não entraram no trabalho
 
     # ---------- o dono ----------
@@ -159,7 +207,7 @@ class Equipe:
         return "Pedidos do dono (o último vale mais):\n" + "\n".join(f"- {p}" for p in e["pedidos"][-4:])
 
     def _contexto(self, e: Estado) -> str:
-        plano = {k: v for k, v in e["plano"].items() if k not in ("mensagem", "novo", "apelido")}
+        plano = {k: v for k, v in e["plano"].items() if k not in SO_PARA_ALGUNS}
         return f"{self._pedido(e)}\n\nPlano:\n{em_json(plano)}"
 
     def _devolver(self, e: Estado, de: str, para: str, correcoes: list[str], mensagem: str, origem_qa: bool = False, **extra) -> dict:
@@ -173,9 +221,16 @@ class Equipe:
             return ""
         return "\n\nSeu trabalho voltou. Corrija isto e mantenha o resto:\n" + "\n".join(f"- {c}" for c in volta["correcoes"])
 
-    def _passo(self, e: Estado, no: str, quem: str, *tarefas) -> Passo:
+    def _passo(self, e: Estado, no: str, quem: str, *tarefas, ordem: str = "") -> Passo:
         volta = e.get("volta")
-        return Passo(self.grupo, no, quem, tarefas, volta if volta and volta["para"] == quem else None)
+        volta = volta if volta and volta["para"] == quem else None
+        return Passo(self.grupo, no, quem, tarefas, volta, ordem=None if volta else ("marta", ordem or self._ordem(e, quem)))
+
+    def _ordem(self, e: Estado, quem: str) -> str:
+        """A ordem que a Marta deu a cada um no plano. Para quem trabalha sempre igual, a de costume."""
+        chamado = next((c["ordem"] for c in e["plano"].get("chamados", []) if c["quem"] == quem), "")
+        tarefa = {"bento": "tarefa_back", "lia": "tarefa_front"}.get(quem, "")
+        return chamado or e["plano"].get(tarefa, "") or nomear(a.CHAMAVEIS.get(quem) or ORDENS[quem])
 
     def _comecar_parte(self, e: Estado, no: str, quem: str, primeira: str, tarefa: str, dividir) -> tuple[Passo, list]:
         """Quando o trabalho volta, a lista mostra o que corrigir, e não o app inteiro de novo."""
@@ -184,7 +239,7 @@ class Equipe:
             primeira, nota = "Ler o que precisa mudar", ""
             partes = [f"Corrigir: {c}" for c in volta["correcoes"][: 1 if volta["de"] == "qa" else 6]]
         else:
-            nota, partes = e["plano"].get(tarefa, ""), dividir(e["plano"])
+            nota, partes = "", dividir(e["plano"])
         p = self._passo(e, no, quem, primeira)
         p.feita(primeira, nota)
         p.juntas(*partes)
@@ -193,7 +248,7 @@ class Equipe:
     # ---------- pessoas ----------
     def planejar(self, e: Estado) -> dict:
         self.grupo.trabalhando("marta", "montando o plano")
-        p = Passo(self.grupo, "planejar", "marta", [("Entender o seu pedido e montar o plano", e["pedidos"][-1])], inicio=True)
+        p = Passo(self.grupo, "planejar", "marta", ["Entender o seu pedido e montar o plano"], inicio=True, ordem=("dono", e["pedidos"][-1]))
         antes, plano = self._plano(e)
         base = plano["base"] if self.estante and self.estante.tem(plano["base"]) else ""
         if base and not plano["novo"] and base != e.get("plano", {}).get("apelido"):
@@ -216,20 +271,34 @@ class Equipe:
         p.feita(f"Definir o banco: {len(plano['tabelas'])} tabela{'s' * (len(plano['tabelas']) != 1)}", ", ".join(t.split("(")[0].strip() for t in plano["tabelas"]))
         p.feita(f"Combinar a API: {len(plano['rotas'])} rota{'s' * (len(plano['rotas']) != 1)}", ", ".join(nome_da_rota(r) for r in plano["rotas"]))
         p.feita("Listar o que o app precisa fazer", ", ".join(plano["criterios"]))
+        chamados = self._chamar(e, plano)
+        for c in plano["chamados"]:
+            p.feita(nomear(f"Chamar {nome(c['quem'])}, {a.NOMES[c['quem']]}"), c["motivo"])
+        if not chamados:
+            p.feita("Escolher a equipe", "Projeto pequeno: só a equipe de sempre")
+        p.dados["chamados"] = chamados
         p.terminar(plano["mensagem"])
-        self.grupo.dizer("marta", plano["mensagem"], tipo="plano", para="dono", plano={k: plano[k] for k in ("nome", "resumo", "criterios")})
+        self.grupo.dizer("marta", plano["mensagem"], tipo="plano", para="dono", plano={k: plano[k] for k in ("nome", "resumo", "criterios")}, chamados=chamados)
         return {
             "plano": plano,
             "base": base if novo else "",
             "pedidos": e["pedidos"][-1:] if novo else e["pedidos"],
             "arquivos": {} if novo else e["arquivos"],
-            "volta": None, "voltas": {}, "achados": [], "front_feito": False, "testes_prontos": False, "falhas_qa": 0, "roteiro": [], "endereco": "", "fim": "",
+            "volta": None, "voltas": {}, "achados": [], "chamados": chamados, "front_feito": False, "testes_prontos": False, "limpeza": [], "limpo": False, "falhas_qa": 0, "roteiro": [], "endereco": "", "fim": "",
         }  # fmt: skip
+
+    def _chamar(self, e: Estado, plano: dict) -> list[str]:
+        """Só trabalha quem o projeto precisa. Se o dono pede a equipe inteira, vêm todos."""
+        chamados = {c["quem"]: c for c in reversed(plano.get("chamados", [])) if c["quem"] in a.CHAMAVEIS}
+        if a.EQUIPE_INTEIRA.search(e["pedidos"][-1]):
+            chamados = {q: {"quem": q, "motivo": "Você pediu a equipe inteira", "ordem": ""} | chamados.get(q, {}) for q in a.CHAMAVEIS}
+        plano["chamados"] = [chamados[q] for q in a.CHAMAVEIS if q in chamados]
+        return [c["quem"] for c in plano["chamados"]]
 
     def _plano(self, e: Estado) -> tuple[str, dict]:
         antes = ""
         if e.get("arquivos", {}).get("api.js"):
-            velho = {k: v for k, v in e["plano"].items() if k != "mensagem"}
+            velho = {k: v for k, v in e["plano"].items() if k not in SO_PARA_ALGUNS or k == "apelido"}
             antes = f"\n\nProjeto que já existe:\n{em_json(velho)}"
         guardados = self.estante.lista() if self.estante else []
         lista = "\n\nApps guardados:\n" + "\n".join(guardados) if guardados else ""
@@ -241,13 +310,113 @@ class Equipe:
             p.feita(parte[0] if isinstance(parte, tuple) else parte)
         p.feita(ultima, nota)
         p.terminar(fala)
+        self.entregue = (p.dados["quem"], fala)
+
+    def requisitos(self, e: Estado) -> dict:
+        self.grupo.trabalhando("olivia", "escrevendo os requisitos")
+        p = self._passo(e, "requisitos", "olivia", "Ler o pedido e o plano")
+        p.feita("Ler o pedido e o plano")
+        p.juntas("Escrever o que a pessoa consegue fazer")
+        r = self.ia.pedir("olivia", a.OLIVIA + a.documentos("olivia"), self._contexto(e), a.REQUISITOS, teto=1500, leve=True)
+        plano = {**e["plano"], "criterios": r["criterios"][:8] or e["plano"]["criterios"], "regras": r["regras"][:4]}
+        p.feita("Escrever o que a pessoa consegue fazer", f"{len(plano['criterios'])} requisitos")
+        for c in plano["criterios"]:
+            p.feita(c, "Tem como conferir na tela")
+        for regra in plano["regras"]:
+            p.feita(f"Regra: {regra}")
+        p.terminar(r["mensagem"])
+        self.grupo.dizer("olivia", r["mensagem"], para="marta")
+        return {"plano": plano}
+
+    def arquitetura(self, e: Estado) -> dict:
+        self.grupo.trabalhando("hugo", "desenhando a arquitetura")
+        p = self._passo(e, "arquitetura", "hugo", "Conferir cada requisito com as partes do sistema")
+        r = self.ia.pedir("hugo", a.HUGO + a.documentos("hugo"), self._contexto(e), a.ARQUITETURA, teto=2000)
+        p.feita("Conferir cada requisito com as partes do sistema")
+        plano = {**e["plano"], "decisoes": r["decisoes"][:3]}
+        if r["tabelas"] and rotas_em_ordem(r["rotas"]):  # desenho que não dá para chamar não entra
+            plano |= {"tabelas": r["tabelas"][:2], "rotas": r["rotas"]}
+        p.feita("Uma tela que conversa com uma API", "A tela nunca mexe no banco direto")
+        for t in plano["tabelas"]:
+            p.feita(f"Tabela {t.split('(')[0].strip()}", t)
+        for rota in plano["rotas"]:
+            p.feita(f"Rota {nome_da_rota(rota)}", "Já estava no plano" if rota in e["plano"]["rotas"] else "Ajustada na arquitetura")
+        for d in plano["decisoes"]:
+            p.feita(f"Decisão: {d}")
+        p.terminar(r["mensagem"])
+        self.grupo.dizer("hugo", r["mensagem"], para="marta")
+        return {"plano": plano}
+
+    def telas(self, e: Estado) -> dict:
+        self.grupo.trabalhando("nara", "desenhando a tela no papel")
+        p = self._passo(e, "telas", "nara", "Pensar no caminho de quem usa")
+        atual = blocos(e["arquivos"], "index.html")
+        r = self.ia.pedir("nara", a.NARA + a.documentos("nara"), f"{self._contexto(e)}\n\n{atual}", a.DESENHO, teto=1800, leve=True)
+        p.feita("Pensar no caminho de quem usa")
+        for parte in r["partes"][:6]:
+            p.feita(f"Desenhar: {parte['nome']}", parte["tem"])
+        p.feita("Escolher as cores", ", ".join(r["cores"][:4]))
+        for c in r["cuidados"][:3]:
+            p.feita(f"Cuidado: {c}")
+        p.terminar(r["mensagem"])
+        self.grupo.dizer("nara", r["mensagem"], para="marta")
+        return {"plano": {**e["plano"], "desenho": {k: r[k] for k in ("partes", "cores", "cuidados")}}}
+
+    def banco(self, e: Estado) -> dict:
+        self.grupo.trabalhando("igor", "montando o banco de dados")
+        criar = "Escrever as tabelas"
+        p = self._passo(e, "banco", "igor", criar)
+        pergunta = f"{self._contexto(e)}\n\n{blocos(e['arquivos'], 'api.js')}"
+        problemas: list[str] = []
+        for _ in range(2):
+            extra = "\n\nO banco recusou os seus comandos. Corrija:\n" + "\n".join(problemas) if problemas else ""
+            r = self.ia.pedir("igor", a.IGOR + a.documentos("igor"), pergunta + extra, a.BANCO, teto=1500, leve=True)
+            comandos = [c.strip().rstrip(";") for c in r["comandos"][:6]]
+            problemas = conferir_banco(comandos)
+            if comandos and not problemas:
+                break
+        p.feita(criar)
+        plano = {**e["plano"], "banco": comandos if comandos and not problemas else []}
+        for c in plano["banco"]:
+            p.feita(f"Criar de verdade em um banco vazio: {re.split(r'EXISTS', c, maxsplit=1, flags=re.I)[1].split('(')[0].split(' ON ')[0].strip()}", "O banco aceitou")
+        if problemas:
+            p.feita("Criar em um banco vazio", nomear(f"O banco recusou: {problemas[0]} O Bento cria as tabelas pelo plano."), s="pulada")
+        for c in r["cuidados"][:3]:
+            p.feita(f"Cuidado: {c}")
+        fala = r["mensagem"] if plano["banco"] else nomear("As minhas tabelas não passaram na conferência. Bento, crie as tabelas pelo plano.")
+        p.terminar(fala)
+        self.grupo.dizer("igor", fala, para="bento")
+        return {"plano": plano}
+
+    def testes_antes(self, e: Estado) -> dict:
+        """O QA diz o que é "pronto" antes de existir código."""
+        escrever, vazio = "Escrever os testes a partir do plano", "Rodar os testes sem o app: eles têm de falhar"
+        p = self._passo(e, "testes_antes", "teo", escrever, vazio, ordem=nomear("Téo, escreva os testes antes do código, para todos saberem o que é pronto."))
+        novo = self._escrever_testes(e, p, escrever)
+        if novo["volta"]:
+            return novo
+        p.feita(escrever, nomear("O Bento só termina quando eles passarem"))
+        testes = nomes_dos_testes(novo["arquivos"]["api.teste.mjs"])
+        with Oficina({**novo["arquivos"], "api.js": API_VAZIA}) as oficina:
+            passou, saida = oficina.testar()
+        if passou or "SyntaxError" in saida:
+            motivo = "Os testes passam até sem o app, então não conferem nada." if passou else "O arquivo de testes não abre: " + resumo_do_erro(saida)[:600]
+            p.falhou(vazio, motivo)
+            p.terminar("Meu teste saiu errado. Vou refazer.", certo=False)
+            return {**novo, **self._devolver(e, "teo", "teo", [motivo], "Meu teste saiu errado. Vou refazer."), "testes_prontos": False}
+        p.feita(vazio, "Falharam, como tem de ser: o app ainda não existe")
+        for t in testes:
+            p.feita(f"Pronto quando: {t}")
+        p.terminar(self.entregue[1])
+        return novo
 
     def back_end(self, e: Estado) -> dict:
         self.grupo.trabalhando("bento", "escrevendo a API")
         p, partes = self._comecar_parte(e, "back_end", "bento", "Ler o plano", "tarefa_back", partes_da_api)
-        # Com o teste à vista, ele corrige o que falhou em vez de adivinhar.
-        nomes = ("api.js", "api.teste.mjs") if (e.get("volta") or {}).get("de") == "qa" else ("api.js",)
-        pergunta = f"{self._contexto(e)}\n\n{blocos(e['arquivos'], *nomes)}{self._correcoes(e, 'bento')}"
+        # Os testes já existem: ele escreve sabendo o que é "pronto", e corrige sem adivinhar.
+        pergunta = f"{self._contexto(e)}\n\n{blocos(e['arquivos'], 'api.js', 'api.teste.mjs')}{self._correcoes(e, 'bento')}"
+        if e["plano"].get("banco"):
+            pergunta += "\n\nTabelas do Igor, já conferidas. Use estes comandos em criarTabelas:\n" + "\n".join(e["plano"]["banco"])
         if e.get("base") and not e["arquivos"].get("api.js"):
             exemplo = self.estante.abrir(e["base"])["arquivos"]["api.js"]
             pergunta += f"\n\nAPI de um app anterior que passou nos testes. Sirva-se do jeito, mas siga o plano de agora:\n{exemplo[:6000]}"
@@ -260,6 +429,8 @@ class Equipe:
         self.grupo.trabalhando("lia", "desenhando as telas")
         p, partes = self._comecar_parte(e, "front_end", "lia", "Ler o plano e a API pronta", "tarefa_front", partes_da_tela)
         pergunta = f"{self._contexto(e)}\n\n{blocos(e['arquivos'], 'api.js', *TELAS)}{self._correcoes(e, 'lia')}"
+        if e["plano"].get("desenho"):
+            pergunta += f"\n\nDesenho da Nara, para seguir:\n{em_json(e['plano']['desenho'])}"
         r = self.ia.pedir("lia", a.LIA + a.documentos("lia"), pergunta, a.FRONT, teto=5000)
         self._entregar_partes(p, partes, "Entregar para a revisão", ", ".join(TELAS), r["mensagem"])
         self.grupo.dizer("lia", r["mensagem"], tipo="codigo", para="marta", arquivos=list(TELAS))
@@ -270,7 +441,7 @@ class Equipe:
         self.grupo.trabalhando("marta", nomear(f"revisando o trabalho {'do Bento' if quem == 'bento' else 'da Lia'}"))
         regras, ler = "Conferir as regras de segurança do código", "Ler o código e comparar com o plano"
         rotas = [f"Chamar {nome_da_rota(r)}" for r in e["plano"]["rotas"]] if quem == "bento" else []
-        passo = Passo(self.grupo, "revisar_back" if quem == "bento" else "revisar_front", "marta", [regras, *rotas, ler])
+        passo = Passo(self.grupo, "revisar_back" if quem == "bento" else "revisar_front", "marta", [regras, *rotas, ler], ordem=self.entregue)
         problemas = [p for n in nomes for p in conferir(n, e["arquivos"].get(n, ""))]
         if problemas:  # regra fixa quebrada: nem precisa gastar IA
             passo.falhou(regras, problemas[0])
@@ -315,27 +486,59 @@ class Equipe:
     def revisar_front(self, e: Estado) -> dict:
         return self._revisar(e, "lia", TELAS)
 
-    def _escrever_testes(self, e: Estado, p: Passo) -> dict:
+    def codigo_limpo(self, e: Estado) -> dict:
+        self.grupo.trabalhando("elisa", "lendo o código")
+        pedidos = e.get("limpeza") or []
+        ler = "Conferir o que eu pedi para arrumar" if pedidos else "Ler o código inteiro"
+        p = self._passo(e, "codigo_limpo", "elisa", ler, ordem=nomear("Elisa, veja se o que você pediu foi arrumado.") if pedidos else "")
+        antes = "\n\nVocê já pediu isto. Confira só estes pontos, sem abrir outros:\n" + "\n".join(f"- {c['correcao']}" for c in pedidos) if pedidos else ""
+        r = self.ia.pedir("elisa", a.ELISA + a.documentos("elisa"), f"{blocos(e['arquivos'], 'api.js', 'tela.js')}{antes}", a.LIMPEZA, teto=1500, leve=True)
+        correcoes = [] if r["aprovado"] else r["correcoes"][:3]
+        self.entregue = ("elisa", r["mensagem"])
+        if not correcoes or pedidos:  # uma volta só: limpeza não pode travar a entrega
+            p.feita(ler, "Fica para uma próxima mudança: " + correcoes[0]["correcao"] if correcoes else "Está claro para quem vier depois", s="pulada" if correcoes else "feita")
+            p.terminar(r["mensagem"])
+            self.grupo.dizer("elisa", r["mensagem"], tipo="aprovado", para="marta")
+            return {"volta": None, "limpo": True}
+        quem = correcoes[0]["quem"]
+        dele = [c for c in correcoes if c["quem"] == quem]
+        p.feita(ler)
+        for c in dele:
+            p.falhou(f"Arrumar: {c['correcao']}", "Volta para " + nome(quem))
+        p.terminar(r["mensagem"], certo=False)
+        return {"limpeza": dele, **self._devolver(e, "elisa", quem, [c["correcao"] for c in dele], r["mensagem"])}
+
+    def _escrever_testes(self, e: Estado, p: Passo, tarefa: str) -> dict:
         self.grupo.trabalhando("teo", "escrevendo os testes")
         antigos = ["api.teste.mjs"] if (e.get("volta") or {}).get("para") == "teo" else []
-        codigo = blocos(e["arquivos"], "api.js", "index.html", "tela.js", *antigos)
-        r = self.ia.pedir("teo", a.TEO + a.documentos("teo"), f"{self._contexto(e)}\n\n{codigo}{self._correcoes(e, 'teo')}", a.TESTES, teto=3500)
-        novo = {"arquivos": {**e["arquivos"], "api.teste.mjs": r["testes"]}, "roteiro": r["roteiro"]}
+        codigo = blocos(e["arquivos"], "api.js", *antigos)
+        r = self.ia.pedir("teo", f"{a.TEO}{a.TESTAR_API}{a.documentos('teo')}", f"{self._contexto(e)}\n\n{codigo}{self._correcoes(e, 'teo')}", a.TESTES, teto=2500)
+        novo = {"arquivos": {**e["arquivos"], "api.teste.mjs": r["testes"]}}
         if problemas := conferir("api.teste.mjs", r["testes"]):
-            p.falhou("Escrever os testes", problemas[0])
+            p.falhou(tarefa, problemas[0])
             p.terminar("Meu teste saiu errado. Vou refazer.", certo=False)
             return {**novo, **self._devolver(e, "teo", "teo", problemas, "Meu teste saiu errado. Vou refazer.")}
+        self.entregue = ("teo", r["mensagem"])
         self.grupo.dizer("teo", r["mensagem"], tipo="codigo", para="marta", arquivos=["api.teste.mjs"])
         return {**novo, "volta": None, "testes_prontos": True}
 
+    def _escrever_roteiro(self, e: Estado) -> dict:
+        self.grupo.trabalhando("teo", "planejando como usar o app")
+        r = self.ia.pedir("teo", f"{a.TEO}{a.USAR_A_TELA}{a.documentos('teo')}", f"{self._contexto(e)}\n\n{blocos(e['arquivos'], 'index.html', 'tela.js')}{self._correcoes(e, 'teo')}", a.ROTEIRO, teto=1800)
+        return {"roteiro": r["roteiro"]}
+
     def qa(self, e: Estado) -> dict:
         novo = {}
-        p = self._passo(e, "qa", "teo", *([] if e.get("testes_prontos") else ["Escrever os testes"]))
+        refazer, planejar = "Refazer os testes da API", "Planejar como usar o app"
+        p = self._passo(e, "qa", "teo", *([] if e.get("testes_prontos") else [refazer]), *([] if e.get("roteiro") else [planejar]))
         if not e.get("testes_prontos"):
-            novo = self._escrever_testes(e, p)
+            novo = self._escrever_testes(e, p, refazer)
             if novo["volta"]:
                 return novo
-            p.feita("Escrever os testes", "Tentam quebrar o app de propósito")
+            p.feita(refazer)
+        if not e.get("roteiro"):
+            novo |= self._escrever_roteiro({**e, **novo, "volta": e.get("volta")})
+            p.feita(planejar, f"{len(novo['roteiro'])} passos, um por um")
         e = {**e, **novo}
         self.grupo.trabalhando("teo", "rodando os testes")
         extra = {}
@@ -378,12 +581,14 @@ class Equipe:
         p.falhou("Descobrir de quem é a falha", julgado["correcao"])
         p.terminar(julgado["mensagem"], certo=False)
         volta = self._devolver(e, juiz, julgado["quem"], [julgado["correcao"], erro], julgado["mensagem"], origem_qa=True)
-        return {**novo, **volta, "falhas_qa": falhas_qa, "testes_prontos": julgado["quem"] != "teo"}
+        if julgado["quem"] == "teo":  # refaz só a parte que cobrou errado
+            volta |= {"testes_prontos": False} if erro.startswith("Testes da API") else {"roteiro": []}
+        return {**novo, **volta, "falhas_qa": falhas_qa}
 
     def seguranca(self, e: Estado) -> dict:
         self.grupo.trabalhando("iris", "procurando falhas")
         regras = "Procurar senha, chave e código perigoso"
-        p = Passo(self.grupo, "seguranca", "iris", [regras])
+        p = self._passo(e, "seguranca", "iris", regras)
         for arquivo in ("api.js", *TELAS):  # as regras fixas valem de novo, no código que vai ao ar
             if problemas := conferir(arquivo, e["arquivos"].get(arquivo, "")):
                 quem = "bento" if arquivo == "api.js" else "lia"
@@ -438,10 +643,23 @@ class Equipe:
             respostas[n] = {"situacao": "pendente", "quem": "dono", "prova": nomear("A Íris não respondeu este item. Ele não foi conferido.")}
         return respostas, mensagem
 
+    def documentar(self, e: Estado) -> dict:
+        self.grupo.trabalhando("caio", "escrevendo o guia de uso")
+        p = self._passo(e, "documentar", "caio", "Ver o app como quem nunca usou")
+        r = self.ia.pedir("caio", a.CAIO + a.documentos("caio"), f"{self._contexto(e)}\n\n{blocos(e['arquivos'], 'index.html')}", a.GUIA, teto=1500, leve=True)
+        p.feita("Ver o app como quem nunca usou")
+        for passo in r["como_usar"][:6]:
+            p.feita(f"Explicar: {passo}")
+        p.feita("Anotar o que foi feito", ", ".join(r["mudou"][:4]))
+        p.feita("Guardar o guia junto com o app", "guia.md")
+        p.terminar(r["mensagem"])
+        self.grupo.dizer("caio", r["mensagem"], tipo="codigo", para="marta", arquivos=["guia.md"])
+        return {"arquivos": {**e["arquivos"], "guia.md": guia_de_uso(e["plano"], r)}}
+
     def devops(self, e: Estado) -> dict:
         publicar_ja = os.getenv("PUBLICAR_SOZINHO") == "1"
-        p = Passo(self.grupo, "devops", "raul", ["Juntar o app pronto"])
-        p.feita("Juntar o app pronto", "API, telas, testes e relatório de segurança")
+        p = self._passo(e, "devops", "raul", "Juntar o app pronto")
+        p.feita("Juntar o app pronto", "API, telas, testes e relatório de segurança" + (", com o guia de uso" if e["arquivos"].get("guia.md") else ""))
         if self.estante and (pasta := self.estante.guardar(e)):
             p.feita("Separar o código para o GitHub", f"apps/{pasta}")
             self.grupo.dizer("raul", f"Separei o código para guardar em apps/{pasta}, no GitHub do dono.", para="marta")
@@ -456,14 +674,29 @@ class Equipe:
     def publicar_agora(self, e: Estado) -> dict:
         self.grupo.trabalhando("raul", "publicando o app")
         enviar = "Enviar o app e abrir o endereço para conferir"
-        p = Passo(self.grupo, "devops", "raul", [enviar])
+        p = Passo(self.grupo, "devops", "raul", [enviar], ordem=("dono", "Pode publicar.") if os.getenv("PUBLICAR_SOZINHO") != "1" else ("marta", nomear(ORDENS["raul"])))
         endereco, mensagem = self.publicar(e["plano"]["apelido"], e["plano"]["nome"], e["arquivos"])
         p.feita(enviar, endereco) if endereco else p.falhou(enviar, mensagem)
         p.terminar(mensagem, certo=bool(endereco))
         self.grupo.dizer("raul", mensagem, tipo="aprovado" if endereco else "fala", para="marta", endereco=endereco)
         if endereco and self.estante:
             self.estante.guardar({**e, "endereco": endereco})
+        if endereco:
+            self.monitorar(e, endereco)
         return {"endereco": endereco}
+
+    def monitorar(self, e: Estado, endereco: str) -> None:
+        """Sem IA: abre o app publicado e mede. Só conta o que viu."""
+        self.grupo.trabalhando("otto", "conferindo o app no ar")
+        abrir = "Abrir o app cinco vezes"
+        p = Passo(self.grupo, "monitorar", "otto", [abrir], ordem=("raul", nomear("Otto, publiquei. Confira se está tudo de pé.")))
+        olhares = self.vigiar(endereco, e["plano"]["rotas"], abrir)
+        for tarefa, certo, nota in olhares:
+            p.feita(tarefa, nota) if certo else p.falhou(tarefa, nota)
+        ruins = [f"{t}: {n}" for t, certo, n in olhares if not certo]
+        fala = f"Olhei o app no ar e algo não respondeu como devia. {ruins[0]}" if ruins else f"Conferi o app no ar: {olhares[0][2][0].lower()}{olhares[0][2][1:]}. Está tudo respondendo."
+        p.terminar(fala, certo=not ruins)
+        self.grupo.dizer("otto", fala, tipo="fala" if ruins else "aprovado", para="marta")
 
     def entregar(self, e: Estado) -> dict:
         ordens = self.ordens({**e, "fim": "entregue"})
@@ -492,36 +725,47 @@ class Equipe:
 
 # ---------- setas ----------
 CAMINHO = {"bento": "back_end", "lia": "front_end", "teo": "qa"}
+# A ordem do trabalho. Quem está em OPCIONAIS só entra quando a tech lead chama.
+ORDEM = (
+    "planejar", "requisitos", "arquitetura", "telas", "testes_antes", "banco", "back_end", "revisar_back", "front_end", "revisar_front",
+    "codigo_limpo", "qa", "seguranca", "documentar", "devops",
+)  # fmt: skip
+OPCIONAIS = {"requisitos": "olivia", "arquitetura": "hugo", "telas": "nara", "banco": "igor", "codigo_limpo": "elisa", "documentar": "caio"}
 
 
-def para_onde(seguir):
-    """Se algo voltou, vai para quem refaz (ou para o dono, se já voltou demais). Senão, segue."""
+def depois_de(no: str):
+    """Se algo voltou, vai para quem refaz (ou para o dono, se já voltou demais). Senão, segue para o próximo que foi chamado."""
+
+    def entra(e: Estado, outro: str) -> bool:
+        if outro in OPCIONAIS and OPCIONAIS[outro] not in e.get("chamados", []):
+            return False
+        if outro == "codigo_limpo":
+            return not e.get("limpo")
+        return outro not in ("front_end", "revisar_front") or not e.get("front_feito")  # a tela já existe: uma correção na API não a refaz
 
     def decidir(e: Estado) -> str:
         volta = e.get("volta")
-        if not volta:
-            return seguir(e)
-        if e["voltas"][volta["para"]] > MAX_VOLTAS:
-            return "pedir_ajuda"
-        return CAMINHO[volta["para"]]
+        if volta and e["voltas"][volta["para"]] - any(c["quem"] == volta["para"] for c in e.get("limpeza", [])) > MAX_VOLTAS:
+            return "pedir_ajuda"  # arrumar o código não conta como erro
+        if volta:
+            return no if volta["para"] == "teo" else CAMINHO[volta["para"]]
+        return next(o for o in ORDEM[ORDEM.index(no) + 1 :] if entra(e, o))
 
     return decidir
 
 
 def montar(equipe: Equipe):
     g = StateGraph(Estado)
-    for no in ("planejar", "back_end", "revisar_back", "front_end", "revisar_front", "qa", "seguranca", "devops", "entregar", "pedir_ajuda"):
+    for no in (*ORDEM, "entregar", "pedir_ajuda"):
         g.add_node(no, getattr(equipe, no))
     g.add_edge(START, "planejar")
-    g.add_edge("planejar", "back_end")
-    g.add_edge("back_end", "revisar_back")
-    # Se a tela já existe, uma correção na API vai direto para o QA.
-    g.add_conditional_edges("revisar_back", para_onde(lambda e: "qa" if e.get("front_feito") else "front_end"), ["back_end", "front_end", "qa", "pedir_ajuda"])
+    g.add_edge("back_end", "revisar_back")  # quem refaz também passa pela revisão, e é lá que a volta se fecha
     g.add_edge("front_end", "revisar_front")
-    g.add_conditional_edges("revisar_front", para_onde(lambda e: "qa"), ["front_end", "qa", "pedir_ajuda"])
-    g.add_conditional_edges("qa", para_onde(lambda e: "seguranca"), ["back_end", "front_end", "qa", "seguranca", "pedir_ajuda"])
-    g.add_conditional_edges("seguranca", para_onde(lambda e: "devops"), ["back_end", "front_end", "devops", "pedir_ajuda"])
+    for no in ORDEM[:-1]:
+        if no not in ("back_end", "front_end"):
+            g.add_conditional_edges(no, depois_de(no), [*ORDEM[1:], "pedir_ajuda"])
     g.add_edge("devops", "entregar")
     g.add_conditional_edges("entregar", lambda e: END if e["fim"] else "planejar", ["planejar", END])
     g.add_edge("pedir_ajuda", END)
     return g.compile()
+

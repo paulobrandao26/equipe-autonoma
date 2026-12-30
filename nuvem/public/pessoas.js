@@ -7,6 +7,13 @@ export const PESSOAS = {
   teo: { nome: 'Téo', trato: 'o', papel: 'QA', faz: 'Usa o app de verdade para achar defeitos antes de você.', grupo: 'dev' },
   iris: { nome: 'Íris', trato: 'a', papel: 'CyberSec', curto: 'Cyber', faz: 'Procura falhas que deixariam alguém invadir ou estragar o app.', grupo: 'dev' },
   raul: { nome: 'Raul', trato: 'o', papel: 'DevOps', faz: 'Guarda o código e coloca o app no ar quando você manda.', grupo: 'dev' },
+  olivia: { nome: 'Olívia', trato: 'a', papel: 'produto', rosto: '20', faz: 'Escreve o que o app precisa fazer e como saber que ficou pronto.', grupo: 'dev' },
+  hugo: { nome: 'Hugo', trato: 'o', papel: 'arquiteto', curto: 'Arq.', rosto: '10', faz: 'Confere se as partes do sistema atendem a tudo o que foi pedido.', grupo: 'dev' },
+  nara: { nome: 'Nara', trato: 'a', papel: 'UX', rosto: '13', faz: 'Desenha a tela antes de alguém programar.', grupo: 'dev' },
+  igor: { nome: 'Igor', trato: 'o', papel: 'banco de dados', curto: 'Dados', rosto: '04', faz: 'Monta o banco e protege o que ele guarda.', grupo: 'dev' },
+  elisa: { nome: 'Elisa', trato: 'a', papel: 'código limpo', curto: 'Revisão', rosto: '14', faz: 'Lê o código e devolve o que está repetido ou confuso.', grupo: 'dev' },
+  caio: { nome: 'Caio', trato: 'o', papel: 'documentação', curto: 'Docs', rosto: '05', faz: 'Escreve o guia de uso do app.', grupo: 'dev' },
+  otto: { nome: 'Otto', trato: 'o', papel: 'monitoramento', curto: 'Monitor', rosto: '08', faz: 'Abre o app publicado e mede se tudo responde.', grupo: 'dev' },
   clara: { nome: 'Clara', trato: 'a', papel: 'gerente', faz: 'Fala com você, confere a equipe e traz as propostas.', grupo: 'loja' },
   davi: { nome: 'Davi', trato: 'o', papel: 'estoque', faz: 'Vê o que vai faltar, vencer ou encalhar.', grupo: 'loja' },
   nina: { nome: 'Nina', trato: 'a', papel: 'compras', faz: 'Compara preço e prazo dos fornecedores.', grupo: 'loja' },
@@ -44,7 +51,7 @@ export const topoDe = (quem, rosto) => (quem === 'dono' ? 0.07 : TOPO[rosto] ?? 
 export const corDe = (rosto) => GALERIA[rosto]?.[2] ?? DE_FABRICA[rosto]?.[1]
 
 // O jeito de cada um agora: o de fábrica, com o que o dono mudou por cima.
-export const pessoa = (perfis, quem) => (quem === 'dono' ? { rosto: ROSTO_DO_DONO, ...perfis.dono } : { ...PESSOAS[quem], rosto: quem, ...perfis[quem] })
+export const pessoa = (perfis, quem) => (quem === 'dono' ? { rosto: ROSTO_DO_DONO, ...perfis.dono } : { rosto: quem, ...PESSOAS[quem], ...perfis[quem] })
 
 const TROCA = { o: 'a', do: 'da', no: 'na', pelo: 'pela', ao: 'à' }
 const PAR = { ...TROCA, ...Object.fromEntries(Object.entries(TROCA).map(([o, a]) => [a, o])) }

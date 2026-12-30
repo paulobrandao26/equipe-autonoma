@@ -15,13 +15,14 @@ def curto(texto: str, tamanho: int = 160) -> str:
 
 
 class Passo:
-    def __init__(self, grupo, no: str, quem: str, tarefas=(), volta: dict | None = None, inicio: bool = False):
+    def __init__(self, grupo, no: str, quem: str, tarefas=(), volta: dict | None = None, inicio: bool = False, ordem: tuple[str, str] | None = None):
         global ultimo
         ultimo = max(int(time.time() * 1000), ultimo + 1)  # também dá a ordem dos passos
         self.grupo = grupo
         self.dados = {
             "passo": ultimo, "no": no, "quem": quem, "inicio": inicio, "fim": "", "fala": "", "tarefas": [],
-            "volta": {"de": volta["de"] if volta["de"] != "qa" else "teo", "motivo": curto(volta["correcoes"][0], 220)} if volta else None,
+            "volta": {"de": "teo" if volta["de"] == "qa" else volta["de"], "motivo": curto(volta["correcoes"][0], 220)} if volta else None,
+            "ordem": {"de": ordem[0], "texto": curto(ordem[1], 300)} if ordem else None,  # quem passou o trabalho, e o que disse
         }  # fmt: skip
         self.incluir(*tarefas)
         self._comecar_proxima()

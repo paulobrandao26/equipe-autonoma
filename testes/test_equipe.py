@@ -56,7 +56,11 @@ def publica_sozinha(monkeypatch):
     monkeypatch.setenv("PUBLICAR_SOZINHO", "1")
 
 
-def rodar(ia, ordens=()):
+def no_ar(endereco, rotas, abrir):
+    return [(abrir, True, "Respondeu 5 de 5 vezes, em 80 milésimos de segundo na média")]
+
+
+def rodar(ia, ordens=(), pedido="Quero uma lista"):
     grupo = GrupoFalso(ordens)
     publicados = []
 
@@ -64,14 +68,14 @@ def rodar(ia, ordens=()):
         publicados.append(arquivos)
         return "https://exemplo.workers.dev", "No ar."
 
-    fim = montar(Equipe(ia, grupo, publicar)).invoke({"pedidos": ["Quero uma lista"], "plano": {}, "arquivos": {}}, {"recursion_limit": 80})
+    fim = montar(Equipe(ia, grupo, publicar, vigiar=no_ar)).invoke({"pedidos": [pedido], "plano": {}, "arquivos": {}}, {"recursion_limit": 80})
     return fim, grupo, publicados
 
 
 def test_do_pedido_a_entrega_com_as_voltas():
     fim, grupo, publicados = rodar(ensaio.IaDeEnsaio())
     voltas = [(de, para) for de, tipo, para, _ in grupo.falas if tipo == "devolvido"]
-    assert voltas == [("marta", "bento"), ("marta", "lia"), ("teo", "bento"), ("iris", "bento")]
+    assert voltas == [("marta", "bento"), ("marta", "lia"), ("elisa", "bento"), ("teo", "bento"), ("iris", "bento")]
     assert fim["fim"] == "entregue"
     assert len(publicados) == 1 and publicados[0]["api.js"] == API_BOA
     assert grupo.fotos[0][:2] == b"\xff\xd8"  # JPEG de verdade
@@ -80,7 +84,7 @@ def test_do_pedido_a_entrega_com_as_voltas():
 
 def test_para_e_pergunta_ao_dono_quando_nao_acerta():
     class Teimosa(ensaio.IaDeEnsaio):
-        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0, **_):
             if formato is a.REVISAO:
                 return {"aprovado": False, "correcoes": ["Falta a rota DELETE."], "mensagem": "Ainda falta."}
             return super().pedir(agente, sistema, mensagem, formato, teto)
@@ -94,7 +98,7 @@ def test_ordem_no_meio_chega_a_tech_lead():
     vistas = []
 
     class Atenta(ensaio.IaDeEnsaio):
-        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0, **_):
             if "acabou de falar" in mensagem:
                 vistas.append(mensagem)
             return super().pedir(agente, sistema, mensagem, formato, teto)
@@ -213,7 +217,7 @@ def test_chave_errada_para_na_hora(monkeypatch):
 
 def test_iris_responde_todos_os_itens_do_dono_e_gera_o_relatorio(tmp_path, monkeypatch):
     class Distraida(ensaio.IaDeEnsaio):
-        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0, **_):
             r = super().pedir(agente, sistema, mensagem, formato, teto)
             if formato is a.SEGURANCA:
                 r["itens"] = [i for i in r["itens"] if i["numero"] not in (12, 24)] + [{"numero": 99, "situacao": "falhou", "quem": "bento", "prova": "x"}]
@@ -246,22 +250,89 @@ def test_fluxo_mostra_as_tarefas_e_as_voltas():
     _, grupo, _ = rodar(ensaio.IaDeEnsaio())
     passos = ultimos(grupo)
     assert [(p["no"], p["fim"]) for p in passos] == [
-        ("planejar", "certo"),
+        ("planejar", "certo"), ("requisitos", "certo"), ("testes_antes", "certo"),
         ("back_end", "certo"), ("revisar_back", "ruim"), ("back_end", "certo"), ("revisar_back", "certo"),
         ("front_end", "certo"), ("revisar_front", "ruim"), ("front_end", "certo"), ("revisar_front", "certo"),
+        ("codigo_limpo", "ruim"), ("back_end", "certo"), ("revisar_back", "certo"), ("codigo_limpo", "certo"),
         ("qa", "ruim"), ("back_end", "certo"), ("revisar_back", "certo"), ("qa", "certo"),
         ("seguranca", "ruim"), ("back_end", "certo"), ("revisar_back", "certo"), ("qa", "certo"), ("seguranca", "certo"),
-        ("devops", "certo"), ("devops", "certo"),
+        ("devops", "certo"), ("devops", "certo"), ("monitorar", "certo"),
     ]  # fmt: skip
     assert [p["inicio"] for p in passos].count(True) == 1
-    assert [t["nome"] for t in passos[1]["tarefas"]] == [
+    assert [t["nome"] for t in passos[3]["tarefas"]] == [
         "Ler o plano", "Tabela itens", "Rota GET /api/itens", "Rota POST /api/itens", "Rota PUT /api/itens/:id", "Rota DELETE /api/itens/:id", "Entregar para a revisão",
     ]  # fmt: skip
-    correcao = passos[14]  # a falha que a Íris achou entra na lista do Bento
+    correcao = passos[20]  # a falha que a Íris achou entra na lista do Bento
     assert correcao["volta"]["de"] == "iris" and correcao["tarefas"][1]["nome"].startswith("Corrigir:")
-    assert any(t["s"] == "ruim" for t in passos[13]["tarefas"])
+    assert any(t["s"] == "ruim" for t in passos[19]["tarefas"])
     assert all(t["s"] != "agora" for p in passos for t in p["tarefas"])  # nada fica girando depois que acaba
+    assert passos[0]["chamados"] == ["olivia", "elisa"] and passos[0]["ordem"] == {"de": "dono", "texto": "Quero uma lista"}
+    assert passos[3]["ordem"] == {"de": "marta", "texto": "Bento, crie a tabela itens e as 4 rotas."} and correcao["ordem"] is None
+    assert all(p["ordem"] or p["volta"] for p in passos)  # todo mundo recebe o trabalho de alguém
     assert all(t["s"] != "falta" for p in passos if p["fim"] == "certo" for t in p["tarefas"])
+
+
+def test_so_trabalha_quem_o_projeto_precisa():
+    class Pequeno(ensaio.IaDeEnsaio):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0, **_):
+            vistos.add(agente)
+            r = super().pedir(agente, sistema, mensagem, formato, teto)
+            return {**r, "chamados": []} if formato is a.PLANO else r
+
+    vistos = set()
+    fim, grupo, _ = rodar(Pequeno())
+    assert fim["fim"] == "entregue" and vistos == {"marta", "bento", "lia", "teo", "iris"}  # Raul e Otto não gastam IA
+    assert ultimos(grupo)[0]["tarefas"][-1]["nome"] == "Escolher a equipe"
+
+    vistos.clear()
+    fim, grupo, _ = rodar(Pequeno(), pedido="Quero uma lista de compras. Chame a equipe inteira.")
+    assert vistos >= set(a.CHAMAVEIS) and fim["fim"] == "entregue"
+    assert [p["no"] for p in ultimos(grupo)][:7] == ["planejar", "requisitos", "arquitetura", "telas", "testes_antes", "banco", "back_end"]
+    assert "documentar" in [p["no"] for p in ultimos(grupo)] and "1. Escreva o item" in fim["arquivos"]["guia.md"]
+
+
+def test_equipe_inteira_so_quando_ele_pede():
+    assert all(a.EQUIPE_INTEIRA.search(t) for t in ("Chame a equipe inteira.", "quero o time completo", "use toda a equipe"))
+    assert not any(a.EQUIPE_INTEIRA.search(t) for t in ("Quero um app para a equipe", "lista de toda a compra do time"))
+
+
+def test_teste_que_passa_sem_o_app_nao_vale():
+    class Frouxa(ensaio.IaDeEnsaio):
+        escritas = 0
+
+        def pedir(self, agente, sistema, mensagem, formato, teto=0, **_):
+            r = super().pedir(agente, sistema, mensagem, formato, teto)
+            if formato is a.TESTES:
+                self.escritas += 1
+                if self.escritas == 1:
+                    r["testes"] = "import test from 'node:test'\n" + "\n".join(f"test('nada {n}', () => {{}})" for n in range(3))
+            return r
+
+    ia = Frouxa()
+    fim, grupo, _ = rodar(ia)
+    assert ia.escritas == 2 and fim["fim"] == "entregue"
+    assert ("teo", "devolvido", "teo") in [f[:3] for f in grupo.falas]
+
+
+def test_banco_e_rotas_sao_conferidos_sem_ia():
+    from grafo import conferir_banco, rotas_em_ordem
+
+    assert conferir_banco(["CREATE TABLE IF NOT EXISTS itens (id INTEGER PRIMARY KEY)", "CREATE INDEX IF NOT EXISTS por_id ON itens (id)"]) == []
+    assert "Só vale criar" in conferir_banco(["DROP TABLE itens"])[0]
+    assert conferir_banco(["CREATE TABLE IF NOT EXISTS itens (id INTEGER,,)"])
+    assert rotas_em_ordem(ensaio.PLANO["rotas"]) and not rotas_em_ordem([]) and not rotas_em_ordem([{**ensaio.PLANO["rotas"][1], "exemplo_corpo": "{nome}"}])
+
+
+def test_monitoramento_conta_so_o_que_viu():
+    from publicar import vigiar
+
+    def app(p):
+        if p.url.path == "/api/itens":
+            return httpx.Response(500)
+        return httpx.Response(404) if p.url.path.startswith("/api/") else httpx.Response(200, headers={"Content-Security-Policy": "default-src 'self'"})
+
+    visto = vigiar("http://app", ensaio.PLANO["rotas"], "Abrir", httpx.Client(transport=httpx.MockTransport(app)))
+    assert [(t, certo) for t, certo, _ in visto] == [("Abrir", True), ("Chamar GET /api/itens", False), ("Conferir a proteção do navegador", True), ("Pedir um endereço que não existe", True)]
 
 
 def test_fluxo_fora_do_ar_nao_para_a_equipe():
@@ -278,7 +349,7 @@ def test_marta_desempata_quando_o_teste_cobra_o_que_o_plano_nao_diz():
     juizes, escritas = [], []
 
     class Disputa(ensaio.IaDeEnsaio):
-        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0, **_):
             r = super().pedir(agente, sistema, mensagem, formato, teto)
             if formato is a.BACK:
                 r["api_js"] = API_BOA
@@ -344,7 +415,7 @@ def test_so_publica_quando_o_dono_manda(monkeypatch):
     grupo.projeto = lambda: fim
     guardados = []
     grupo.guardar_projeto = guardados.append
-    equipe = Equipe(None, grupo, lambda *_: ("https://exemplo.workers.dev", "No ar."))
+    equipe = Equipe(None, grupo, lambda *_: ("https://exemplo.workers.dev", "No ar."), vigiar=no_ar)
     atender(None, equipe, grupo, ["Publicar!"])
     assert guardados[0]["endereco"] == "https://exemplo.workers.dev" and grupo.falas[-1][1] == "entrega"
 
@@ -401,7 +472,7 @@ def test_estante_guarda_consulta_e_reabre_apps(tmp_path):
     class Marta(ensaio.IaDeEnsaio):
         plano = {}
 
-        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0, **_):
             r = super().pedir(agente, sistema, mensagem, formato, teto)
             vistas.append(mensagem)
             return {**r, **self.plano} if formato is a.PLANO else r
@@ -414,7 +485,7 @@ def test_estante_guarda_consulta_e_reabre_apps(tmp_path):
 
     ia.plano, vistas[:] = {"base": "lista-de-compras"}, []  # app novo, parecido: não ocupa a pasta do outro
     segundo = fazer({"pedidos": ["Quero outra lista"], "plano": primeiro["plano"], "arquivos": primeiro["arquivos"]})
-    assert "Apps guardados:\nlista-de-compras" in vistas[0] and "API de um app anterior" in vistas[1]
+    assert "Apps guardados:\nlista-de-compras" in vistas[0] and any("API de um app anterior" in v for v in vistas)
     assert segundo["plano"]["apelido"] == "lista-de-compras-2" and len(estante.lista()) == 2
 
     ia.plano = {"novo": False, "base": "lista-de-compras"}  # o dono volta ao primeiro app
@@ -429,7 +500,7 @@ def test_estante_guarda_consulta_e_reabre_apps(tmp_path):
 
 def test_botoes_de_resposta():
     class Marta(ensaio.IaDeEnsaio):
-        def pedir(self, agente, sistema, mensagem, formato, teto=0):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0, **_):
             assert "Quer fundo azul?" in mensagem  # ela lê a conversa antes de entender um "sim"
             if "Que cor" in mensagem:
                 return {"tipo": "pergunta", "mensagem": "Quer azul?", "opcoes": ["Sim", "Não"]}

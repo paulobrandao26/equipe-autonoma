@@ -56,6 +56,26 @@
     <button id="nova-conversa" class="forte">Novo projeto</button>
     <ul id="lista-conversas"></ul>
   </aside>
+  <section id="fluxo" aria-labelledby="fx-titulo">
+    <header><button id="fx-conversas">Projetos e conversas</button><div><h1 id="fx-titulo"></h1><p id="fx-situacao" role="status"></p></div><button id="fx-conversa">Ver a conversa</button></header>
+    <div id="fx-corpo">
+      <form id="fx-pedir"><label for="fx-ideia" id="fx-rotulo"></label><div class="envio"><input id="fx-ideia" maxlength="2000" autocomplete="off" placeholder="Quero um app de lista de compras"><button class="forte">Iniciar</button></div><label id="fx-inteira"><input type="checkbox" id="fx-todos"><span>Chamar a equipe inteira<small>Sem marcar, a <span id="fx-lider"></span> chama só quem o projeto precisa.</small></span></label><div id="fx-exemplos"><span>Exemplos:</span></div></form>
+      <div id="fx-andamento" hidden><div><b id="fx-pedido"></b><span id="fx-etapa"></span></div><button id="fx-vivo" class="forte">Ao vivo</button><button id="fx-parar">Parar</button><div class="barra" aria-hidden="true"><i id="fx-barra"></i></div></div>
+      <div id="fx-pergunta" role="status" hidden></div>
+      <div id="fx-mapa">
+        <svg id="fx-linhas" aria-hidden="true"></svg>
+        <div id="fx-etapas"></div>
+        <svg id="fx-volta" aria-hidden="true"></svg>
+        <div id="fx-pacote" hidden><svg viewBox="0 0 42 42" aria-hidden="true"><path d="M5 13 21 5l16 8v17l-16 8-16-8z"/><path d="M5 13l16 8 16-8M21 21v17"/></svg><span></span></div>
+        <section id="fx-painel" aria-label="O que está sendo feito" hidden>
+          <header><div><h2 id="fx-nome"></h2><p id="fx-papel"></p></div><button id="fx-fechar">Ver o mapa</button></header>
+          <div id="fx-dialogo"><div id="fx-ordem" hidden></div><div id="fx-resposta"><p id="fx-balao"><span id="fx-fala"></span></p><div id="fx-foto"></div></div></div>
+          <div id="fx-rola"><ol id="fx-lista"></ol></div>
+          <footer><span id="fx-conta"></span><span id="fx-tempo"></span><div id="fx-botoes"></div></footer>
+        </section>
+      </div>
+    </div>
+  </section>
   <div id="aberta">
   <header>
     <div id="topo"><button id="abrir-conversas">Conversas<i id="novidades" hidden></i></button><h1 id="nome-conversa"></h1><button id="abrir-projetos">Projetos</button></div>
@@ -74,24 +94,6 @@
 </div>
 <div id="aviso" role="status" popover="manual"></div>
 
-<dialog id="fluxo" aria-labelledby="fx-titulo">
-  <header><button id="fx-voltar">Conversa</button><div><h2 id="fx-titulo">Fluxo da equipe</h2><p id="fx-situacao" role="status"></p></div><button id="fx-vivo" class="forte" hidden>Ao vivo</button></header>
-  <div id="fx-corpo">
-    <form id="fx-pedir"><label for="fx-ideia" id="fx-rotulo"></label><div><input id="fx-ideia" maxlength="2000" autocomplete="off" placeholder="Quero uma lista de tarefas do dia"><button class="forte">Iniciar</button></div></form>
-    <div id="fx-pergunta" role="status" hidden></div>
-    <div id="fx-mapa">
-      <svg id="fx-linhas" aria-hidden="true"></svg>
-      <ol id="fx-etapas"></ol>
-      <svg id="fx-volta" aria-hidden="true"></svg>
-      <div id="fx-pacote" hidden><svg viewBox="0 0 42 42" aria-hidden="true"><path d="M5 13 21 5l16 8v17l-16 8-16-8z"/><path d="M5 13l16 8 16-8M21 21v17"/></svg><span></span></div>
-      <section id="fx-painel" aria-label="O que está sendo feito" hidden>
-        <header><div id="fx-foto"></div><div><h3 id="fx-nome"></h3><p id="fx-papel"></p></div><button id="fx-fechar">Ver o mapa</button></header>
-        <p id="fx-balao"><span id="fx-fala"></span></p><div id="fx-rola"><ol id="fx-lista"></ol></div>
-        <footer><span id="fx-conta"></span><span id="fx-tempo"></span></footer>
-      </section>
-    </div>
-  </div>
-</dialog>
 <dialog id="arquivo" class="painel" aria-labelledby="nome-arquivo">
   <header><h2 id="nome-arquivo"></h2><button id="fechar">Fechar</button></header>
   <pre tabindex="0"><code></code></pre>

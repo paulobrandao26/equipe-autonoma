@@ -4,7 +4,7 @@ import { conferirNome, corDe, topoDe, desenhoDe, nomear, pessoa, PESSOAS, rostos
 
 const GRUPOS = {
   dev: {
-    equipe: ['marta', 'bento', 'lia', 'teo', 'iris', 'raul'], nova: 'Novo projeto', convite: 'Diga o que você quer que a equipe construa. A Marta divide o trabalho.',
+    equipe: ['marta', 'olivia', 'hugo', 'nara', 'igor', 'bento', 'lia', 'elisa', 'teo', 'iris', 'caio', 'raul', 'otto'], nova: 'Novo projeto', convite: 'Diga o que você quer que a equipe construa. A Marta divide o trabalho.',
     exemplos: ['Quero uma lista de tarefas do dia', 'Quero um app para anotar meus gastos do mês'],
   },
   loja: {
@@ -15,10 +15,12 @@ const GRUPOS = {
 const VOLTA = 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3'
 const CERTO = 'm5 12.500 4.500 4.500L19 7.500'
 
+export const FUSO = 'America/Sao_Paulo' // há navegadores que dizem estar em outro fuso
 export const $ = (id) => document.getElementById(id)
 const mensagens = new Map()
 const enviando = new Set() // o que o dono escreveu e o grupo ainda não confirmou
 let grupo = localStorage.getItem('grupo') === 'loja' ? 'loja' : 'dev'
+let noFluxo = true // no grupo de desenvolvimento: o fluxo da equipe ou a conversa
 let vista = 'vitrine' // no grupo da loja: vitrine, painel ou equipe
 let filtro = null
 let atual = 0 // a conversa aberta
@@ -276,7 +278,7 @@ function irPara(id) {
 }
 
 function linha(m, anterior) {
-  const hora = new Date(m.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  const hora = new Date(m.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: FUSO })
   const relogio = criar('time', { className: 'hora', textContent: hora, dateTime: new Date(m.quando).toISOString() })
   if (m.quem === 'loja') return criar('li', { className: 'evento', id: `m${m.id}` }, m.texto, relogio)
   if (m.quem === 'dono') return criar('li', { className: 'dono', id: `m${m.id}` }, criar('div', { className: 'balao' }, criar('p', { className: 'quem' }, criar('b', { textContent: dono }), ', dono'), m.texto, relogio), rostoTocavel('dono'))
@@ -294,7 +296,7 @@ function desenharTudo() {
   lista.replaceChildren()
   let dia
   visiveis.forEach((m, i) => {
-    const hoje = new Date(m.quando).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })
+    const hoje = new Date(m.quando).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', timeZone: FUSO })
     if (hoje !== dia) lista.append(criar('li', { className: 'dia', textContent: hoje }))
     lista.append(linha(m, hoje === dia ? visiveis[i - 1] : null))
     dia = hoje
@@ -334,7 +336,7 @@ function receber(m) {
 }
 
 // ---------- equipe e situação ----------
-document.querySelector('#entrada .retratos').append(...GRUPOS.dev.equipe.map(retrato))
+document.querySelector('#entrada .retratos').append(...['marta', 'bento', 'lia', 'teo', 'iris', 'raul'].map(retrato))
 
 // A função vai em uma etiqueta no alto da foto, igual à do nome embaixo. A placa cresce conforme o cabelo, para a etiqueta nunca cobrir a cabeça.
 function placa(quem) {
@@ -397,6 +399,7 @@ function conhecer(gente) {
   desenharConversas()
   desenharTudo()
   mostrarSituacao()
+  if (estaNoFluxo()) abrirFluxo()
   if (temLoja()) buscarLoja()
 }
 
@@ -611,17 +614,45 @@ function desenharConversas() {
     return criar('li', {}, botao)
   }))
   $('novidades').hidden = !lista.some(nova)
-  $('nome-conversa').textContent = aberta?.nome ?? ''
+  $('nome-conversa').textContent = $('fx-titulo').textContent = aberta?.nome ?? ''
+}
+
+// ---------- fluxo ou conversa ----------
+export const estaNoFluxo = () => grupo === 'dev' && noFluxo && !$('grupo').hidden && (!lateralAberta() || matchMedia('(min-width: 60rem)').matches)
+function mostrarFluxo(sim) {
+  noFluxo = sim
+  vestir()
+  if (sim) abrirFluxo()
+  else descer()
+}
+export function verConversa() {
+  if (!noFluxo) return
+  mostrarFluxo(false)
+  history.pushState({ conversa: true }, '')
+}
+function verFluxo() {
+  if (history.state?.conversa) history.back() // o botão de voltar do celular faz o mesmo caminho
+  else mostrarFluxo(true)
+}
+$('ver-fluxo').addEventListener('click', verFluxo)
+
+// O pedido que deu origem ao que está no mapa, sem os toques em botões.
+function pedidoDoFluxo() {
+  const todas = [...mensagens.values()], botoes = new Set(todas.flatMap((m) => m.extra.opcoes ?? []).concat('Parar'))
+  const pedidos = todas.filter((m) => m.tipo === 'ordem' && m.quem === 'dono' && !botoes.has(m.texto))
+  const plano = todas.findLast((m) => m.tipo === 'plano')
+  return (situacao.quem || !plano ? pedidos.at(-1) : pedidos.findLast((m) => m.id < plano.id))?.texto ?? ''
 }
 
 const lateralAberta = () => $('grupo').classList.contains('lateral-aberta')
 function mostrarLateral(sim) {
   $('grupo').classList.toggle('lateral-aberta', sim)
   desenharConversas()
+  if (estaNoFluxo()) abrirFluxo()
 }
 $('abrir-conversas').addEventListener('click', () => {
   mostrarLateral(true)
-  history.pushState({ vista, lateral: true }, '')
+  history.pushState({ vista, conversa: !noFluxo, lateral: true }, '')
 })
 $('fechar-conversas').addEventListener('click', () => trocarConversa(atual))
 
@@ -658,7 +689,7 @@ $('nova-conversa').addEventListener('click', async () => {
   try {
     const { id } = await enviar(`/api/conversas?grupo=${grupo}`, {})
     await trocarConversa(id)
-    $('texto').focus()
+    $(noFluxo && grupo === 'dev' ? 'fx-ideia' : 'texto').focus()
   } catch (erro) {
     mostrarLateral(false)
     $('situacao').textContent = erro.message
@@ -669,6 +700,7 @@ $('nova-conversa').addEventListener('click', async () => {
 function vestir() {
   $('grupo').classList.toggle('g-dev', grupo === 'dev')
   $('grupo').classList.toggle('g-loja', grupo === 'loja')
+  $('grupo').classList.toggle('no-fluxo', grupo === 'dev' && noFluxo)
   for (const v of ['vitrine', 'painel', 'equipe']) $('grupo').classList.toggle(`v-${v}`, v === vista)
   for (const b of $('grupos').children) b.dataset.grupo === grupo ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')
   for (const b of $('abas').children) b.dataset.vista === vista ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')
@@ -680,6 +712,7 @@ function vestir() {
 history.replaceState(null, '')
 addEventListener('popstate', ({ state }) => {
   if (!state?.lateral && lateralAberta()) mostrarLateral(false)
+  if (grupo === 'dev' && Boolean(state?.conversa) === noFluxo) mostrarFluxo(!state?.conversa)
   if (grupo === 'loja' && (state?.vista ?? 'vitrine') !== vista) mostrarVista(state?.vista ?? 'vitrine')
 })
 
@@ -744,14 +777,16 @@ for (const b of $('grupos').children) {
     vestir()
     montarEquipe()
     if (grupo === 'loja') buscarLoja().then(desenharTudo)
+    if (grupo === 'dev') { noFluxo = !history.state?.conversa; vestir() }
     await trocarConversa(daVez())
+    if (estaNoFluxo()) abrirFluxo()
   })
 }
 
 // ---------- projetos ----------
 function cartao(p) {
   const link = (url, texto) => endereco(url) && criar('a', { href: endereco(url), target: '_blank', rel: 'noopener', textContent: texto })
-  const dia = p.criado_em && new Date(p.criado_em).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
+  const dia = p.criado_em && new Date(p.criado_em).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: FUSO })
   return criar('li', {}, criar('h3', { textContent: p.nome }), criar('p', { textContent: p.resumo }),
     criar('p', { className: 'estado', textContent: [dia, p.endereco ? 'no ar' : 'ainda não publicado'].filter(Boolean).join(', ') }),
     criar('div', { className: 'links' }, link(p.endereco, 'Abrir o app'), link(p.codigo, 'Ver o código')))
@@ -784,7 +819,7 @@ async function atualizar() {
   if (de !== atual) return // trocou de conversa enquanto esperava
   novas.forEach((m) => mensagens.set(m.id, m))
   desenharTudo()
-  trocarFluxo(passos)
+  trocarFluxo(passos, mensagens.values(), agora)
   mostrarSituacao(agora)
   if (novas.length) descer()
 }
@@ -806,9 +841,9 @@ function ligar() {
     const novidade = JSON.parse(data)
     if (novidade.mensagem) receber(novidade.mensagem)
     if (novidade.fluxo?.conversa === atual) {
-      // Quem acabou de mandar a ordem vê o fluxo abrir sozinho, a não ser que já esteja fazendo outra coisa.
-      const livre = !document.querySelector('dialog[open]') && !$('texto').value && !gravador && !document.hidden
-      if (novidade.fluxo.inicio && !novidade.fluxo.fim && Date.now() - pedi < 600_000 && livre && grupo === 'dev') { pedi = 0; abrirFluxo() }
+      // Quem acabou de mandar a ordem vai sozinho para o fluxo, a não ser que já esteja fazendo outra coisa.
+      const livre = !document.querySelector('dialog[open]') && !$('texto').value && !gravador && !document.hidden && !lateralAberta()
+      if (novidade.fluxo.inicio && !novidade.fluxo.fim && Date.now() - pedi < 600_000 && livre && grupo === 'dev' && !noFluxo) { pedi = 0; verFluxo() }
       receberPasso(novidade.fluxo)
     }
     if (novidade.pessoas) conhecer(novidade.pessoas)
@@ -860,9 +895,9 @@ async function abrir() {
   $('grupo').hidden = false
   desenharConversas()
   descer()
+  if (estaNoFluxo()) abrirFluxo()
   ligar()
 }
 ligarLoja()
-ligarFluxo()
-$('fluxo').addEventListener('close', () => { pedi = 0 }) // fechou porque quis: não abre de novo sozinho
+ligarFluxo(pedidoDoFluxo)
 abrir()

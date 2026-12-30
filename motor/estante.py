@@ -12,7 +12,7 @@ from oficina import TELAS
 from publicar import montar_pacote
 
 APPS = Path(__file__).parent.parent / "apps"
-EXTRAS = ("api.teste.mjs", "relatorio.md")
+EXTRAS = ("api.teste.mjs", "relatorio.md", "guia.md")
 
 
 class Estante:
@@ -39,7 +39,7 @@ class Estante:
         partes = [
             f"# {plano['nome']}", plano["resumo"],
             "## O que dá para fazer\n\n" + "\n".join(f"- {c}" for c in plano["criterios"]),
-            "Feito pela equipe autônoma. A API está em `api.js` e as telas em `publico/`.",
+            "Feito pela equipe autônoma. A API está em `api.js` e as telas em `publico/`." + (" O guia de uso está em `guia.md`." if arquivos.get("guia.md") else ""),
         ]  # fmt: skip
         (pasta / "README.md").write_text("\n\n".join(partes) + "\n", encoding="utf-8")
         return plano["apelido"]

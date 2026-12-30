@@ -8,12 +8,15 @@ on:
       loja:
         description: Quantas vezes fazer a prova da loja (0 = conferir só a Marta e o áudio)
         default: "0"
+      app:
+        description: Um pedido de app, para ver a equipe fazer sem publicar (vazio = não faz)
+        default: ""
 permissions:
   contents: read
 jobs:
   conferir:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
@@ -22,17 +25,17 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-      - if: inputs.loja == '0'
+      - if: inputs.loja == '0' && inputs.app == ''
         run: sudo apt-get update -qq && sudo apt-get install -qq -y espeak-ng ffmpeg > /dev/null
       - run: pip install -q -r requirements.txt
-      - if: inputs.loja == '0'
+      - if: inputs.loja == '0' && inputs.app == ''
         run: python testes/ao_vivo.py "$FRASES"
         env:
           FRASES: ${{ inputs.frases }}
           GRUPO_URL: ${{ vars.GRUPO_URL }}
           TOKEN_MOTOR: ${{ secrets.TOKEN_MOTOR }}
           IA_CHAVE: ${{ secrets.IA_CHAVE }}
-      - if: inputs.loja != '0'
+      - if: inputs.loja != '0' || inputs.app != ''
         uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -40,4 +43,11 @@ jobs:
         run: npm ci --prefix nuvem && python testes/loja_ao_vivo.py "$VEZES"
         env:
           VEZES: ${{ inputs.loja }}
+          IA_CHAVE: ${{ secrets.IA_CHAVE }}
+      - if: inputs.app != ''
+        run: docker pull -q node:24-alpine && python testes/equipe_ao_vivo.py "$APP"
+        env:
+          APP: ${{ inputs.app }}
+          EXIGIR_DOCKER: "1"
+          NAVEGADOR: chrome
           IA_CHAVE: ${{ secrets.IA_CHAVE }}

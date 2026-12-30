@@ -62,3 +62,30 @@ def publicar(apelido: str, nome: str, arquivos: dict[str, str]) -> tuple[str, st
             pass
         time.sleep(5)
     return endereco, f"Publiquei {nome}, mas o endereço ainda não respondeu. Tente abrir em alguns minutos."
+
+
+def vigiar(endereco: str, rotas: list[dict], abrir: str, cliente: httpx.Client | None = None) -> list[tuple[str, bool, str]]:
+    """O trabalho do monitoramento, sem IA: (o que olhou, se está certo, o que viu). A primeira linha é a do tempo de resposta."""
+    cliente = cliente or httpx.Client(timeout=15)
+
+    def buscar(caminho: str) -> tuple[int, float, httpx.Headers]:
+        inicio = time.perf_counter()
+        try:
+            r = cliente.get(endereco + caminho)
+            return r.status_code, (time.perf_counter() - inicio) * 1000, r.headers
+        except httpx.HTTPError:
+            return 0, 0, httpx.Headers()
+
+    vezes = [buscar("/") for _ in range(5)]
+    certas = [ms for status, ms, _ in vezes if status == 200]
+    media = sum(certas) / len(certas) if certas else 0
+    visto = [(abrir, len(certas) == 5, f"Respondeu {len(certas)} de 5 vezes" + (f", em {media:.0f} milésimos de segundo na média" if certas else ""))]
+    for rota in rotas:
+        if rota["metodo"] == "GET" and ":" not in rota["caminho"]:  # só lê: monitorar não pode mexer nos dados
+            status = buscar(rota["caminho"])[0]
+            visto.append((f"Chamar GET {rota['caminho']}", status == rota["sucesso"], f"Respondeu {status}" if status else "Não respondeu"))
+    protegido = "content-security-policy" in vezes[-1][2]
+    visto.append(("Conferir a proteção do navegador", protegido, "Ligada" if protegido else "Não apareceu na resposta"))
+    status = buscar("/api/rota-que-nao-existe")[0]
+    visto.append(("Pedir um endereço que não existe", status == 404, f"Respondeu {status}"))
+    return visto

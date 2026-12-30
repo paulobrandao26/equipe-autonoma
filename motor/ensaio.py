@@ -17,9 +17,13 @@ PLANO = {
         {"metodo": "PUT", "caminho": "/api/itens/:id", "exemplo_corpo": '{"comprado": true}', "sucesso": 200, "devolve": "o item"},
         {"metodo": "DELETE", "caminho": "/api/itens/:id", "exemplo_corpo": "", "sucesso": 204, "devolve": ""},
     ],
-    "tarefa_back": "Criar a tabela itens e as 4 rotas.",
-    "tarefa_front": "Uma tela com campo para anotar, a lista com caixa de marcar e botão de apagar.",
+    "tarefa_back": "Bento, crie a tabela itens e as 4 rotas.",
+    "tarefa_front": "Lia, faça uma tela com campo para anotar, a lista com caixa de marcar e botão de apagar.",
     "criterios": ["Anotar um item", "Riscar o que já peguei", "Apagar um item", "Avisar quando a lista está vazia"],
+    "chamados": [
+        {"quem": "olivia", "motivo": "Combinar o que conta como item repetido ou vazio", "ordem": "Olívia, diga o que a lista de compras precisa fazer e como saber que ficou pronta."},
+        {"quem": "elisa", "motivo": "O app tem 4 rotas", "ordem": "Elisa, leia o código da lista e aponte o que está repetido ou confuso."},
+    ],
     "mensagem": "Isto é um ensaio, com respostas prontas: vamos fazer uma lista de compras. Bento, comece pela API de itens. Lia, a tela é sua assim que eu aprovar a API.",
 }  # fmt: skip
 
@@ -59,6 +63,7 @@ BACKS = [
     (API.replace("VALIDACAO", CONFERE), "Agora item sem nome volta com erro 400 e uma explicação."),
     (API.replace("VALIDACAO", CONFERE_TAMANHO), "Limitei o nome do item a 80 letras."),
 ]  # fmt: skip
+BACK_LIMPO = (API.replace("VALIDACAO", SEM_CONFERIR).replace("export function", "const ITENS = '/api/itens'\n\nexport function", 1).replace("caminho === '/api/itens'", "caminho === ITENS"), "O caminho agora está escrito em um lugar só.")
 
 HTML = """<!doctype html>
 <html lang="pt-BR">
@@ -210,7 +215,7 @@ class IaDeEnsaio:
         self.vez[fila] = n + 1
         return opcoes[min(n, len(opcoes) - 1)]
 
-    def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 0) -> dict:
+    def pedir(self, agente: str, sistema: str, mensagem: str, formato: dict, teto: int = 0, **_) -> dict:
         r = self._responder(agente, sistema, mensagem, formato)
         return {**r, "mensagem": nomear(r["mensagem"])} if "mensagem" in r else r
 
@@ -224,14 +229,33 @@ class IaDeEnsaio:
                 return {"tipo": "pergunta", "mensagem": mensagem.split("Fase: ")[-1].split("\n")[0], "opcoes": []}
             return {"tipo": "ordem", "mensagem": "", "opcoes": []}
         if formato is a.BACK:
-            codigo, texto = self._proxima("bento", BACKS)
+            codigo, texto = BACK_LIMPO if "em dois lugares" in mensagem else self._proxima("bento", BACKS)
             return {"api_js": codigo, "mensagem": texto}
         if formato is a.FRONT:
             codigo, texto = self._proxima("lia", FRONTS)
             return {"index_html": HTML, "estilo_css": CSS, "tela_js": codigo, "mensagem": texto}
         if formato is a.TESTES:
-            texto = self._proxima("teo", ["Escrevi 4 testes, incluindo item sem nome. Vou rodar."])
-            return {"testes": TESTES, "roteiro": ROTEIRO, "mensagem": texto}
+            return {"testes": TESTES, "mensagem": "Escrevi 4 testes antes do código, incluindo item sem nome. Bento, está pronto quando eles passarem."}
+        if formato is a.ROTEIRO:
+            return {"roteiro": ROTEIRO, "mensagem": "Vou usar o app do começo ao fim."}
+        if formato is a.REQUISITOS:
+            return {"criterios": PLANO["criterios"], "regras": ["Item sem nome é recusado, com uma explicação."], "mensagem": "Escrevi o que a lista precisa fazer. Cada ponto dá para conferir na tela."}
+        if formato is a.ARQUITETURA:
+            return {"tabelas": PLANO["tabelas"], "rotas": PLANO["rotas"], "decisoes": ["A tela só fala com a API, e só a API mexe no banco."], "mensagem": "Uma tabela e quatro rotas atendem a tudo. Não precisa de mais."}
+        if formato is a.DESENHO:
+            return {"partes": [{"nome": "Anotar", "tem": "Campo O que falta em casa? e botão Anotar"}, {"nome": "Lista", "tem": "Caixa de marcar, nome do item e botão Apagar"}, {"nome": "Lista vazia", "tem": "A lista está vazia. Anote o primeiro item."}],
+                    "cores": ["#f3f9ef fundo", "#1d3a20 texto", "#2c7a35 botão"], "cuidados": ["Botões grandes, para tocar com o polegar no mercado."], "mensagem": "Desenhei uma tela só: anotar em cima, lista embaixo."}  # fmt: skip
+        if formato is a.BANCO:
+            return {"comandos": ["CREATE TABLE IF NOT EXISTS itens (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, comprado INTEGER NOT NULL DEFAULT 0)"],
+                    "cuidados": ["O nome do item é obrigatório também no banco."], "mensagem": "Deixei a tabela itens pronta e testada. Bento, pode usar."}  # fmt: skip
+        if formato is a.LIMPEZA:
+            return self._proxima("elisa", [
+                {"aprovado": False, "correcoes": [{"quem": "bento", "correcao": "O caminho /api/itens aparece escrito em dois lugares. Deixe em um só."}], "mensagem": "Bento, o mesmo caminho está escrito duas vezes. Arrume antes que alguém mude só um."},
+                {"aprovado": True, "correcoes": [], "mensagem": "Ficou mais fácil de ler. Pode seguir para os testes."},
+            ])  # fmt: skip
+        if formato is a.GUIA:
+            return {"como_usar": ["Escreva o item e toque em Anotar.", "Toque na caixa quando pegar o item.", "Toque em Apagar para tirar da lista."], "mudou": ["Primeira versão da lista de compras."],
+                    "limites": ["Não tem login: quem tem o endereço vê a lista."], "mensagem": "Escrevi o guia de uso em três passos."}  # fmt: skip
         if formato is a.CULPA:
             return {"quem": "bento", "correcao": "POST /api/itens aceita nome vazio. Tem de responder 400.",
                     "mensagem": "Consegui anotar um item sem nome nenhum. O plano pede erro 400. Bento, é na API."}  # fmt: skip
@@ -251,5 +275,5 @@ class IaDeEnsaio:
             ])  # fmt: skip
         return self._proxima("revisa_bento", [
             {"aprovado": True, "correcoes": [], "mensagem": "As 4 rotas batem com o plano. Lia, pode começar a tela."},
-            {"aprovado": True, "correcoes": [], "mensagem": "Correção conferida. Téo, testa de novo."},
+            {"aprovado": True, "correcoes": [], "mensagem": "Correção conferida. Pode seguir."},
         ])

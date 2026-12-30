@@ -1,5 +1,5 @@
 // A parte da loja: vitrine, painel e propostas. As contas vêm prontas do servidor; aqui só se desenha.
-import { $, criar, desenho, enviar, pedir, avisar, comNomes, confirmar, naLoja, nome, retrato, trocarVista, verEquipe } from './app.js'
+import { FUSO, $, criar, desenho, enviar, pedir, avisar, comNomes, confirmar, naLoja, nome, retrato, trocarVista, verEquipe } from './app.js'
 
 // Preço por milhão de palavras-pedaço (tokens) no plano pago da Groq, o mais alto que achamos em dez/2026.
 const CUSTO = { entrada: 0.33, saida: 0.71 }
@@ -92,7 +92,7 @@ export function desenharFaixa() {
   if (agora) {
     partes = ['A equipe está trabalhando', agora.fazendo && agora.quem ? `${nome(agora.quem)} está ${agora.fazendo}.` : 'Eles estão chegando.', 'Acompanhar', () => verEquipe(agora.id)]
   } else if (n) partes = [n === 1 ? 'A equipe tem 1 proposta para você' : `A equipe tem ${n} propostas para você`, 'Veja o motivo e a conta de cada uma. Nada acontece sem o seu sim.', 'Decidir', () => trocarVista('painel')]
-  else if (fila) partes = [`A equipe deve voltar às ${new Date(fila.volta).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`, 'A cota grátis da IA acabou por agora. A loja continua aberta, e o seu pedido está na fila.']
+  else if (fila) partes = [`A equipe deve voltar às ${new Date(fila.volta).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: FUSO })}`, 'A cota grátis da IA acabou por agora. A loja continua aberta, e o seu pedido está na fila.']
   else partes = ['Compre algo e veja a equipe reagir', comNomes('Davi cuida do estoque, Nina negocia as compras e Clara fala com você.')]
   const [titulo, texto, botao, acao] = partes
   const nova = criar('div', { className: `apresenta${agora ? ' andando' : ''}` }, retratos(), criar('div', {}, criar('b', { textContent: titulo }), criar('p', { textContent: texto })),
@@ -329,7 +329,7 @@ function prova() {
   criar('div', { className: 'cartao espaco' }, explica, criar('table', { className: 'prova' },
     criar('thead', {}, criar('tr', {}, ...['Problema', 'Sem IA', 'Equipe'].map((t) => criar('th', { scope: 'col', textContent: t })))),
     criar('tbody', {}, ...ultima.itens.map((i) => criar('tr', {}, criar('th', { scope: 'row' }, i.nome, criar('small', { className: 'resposta', textContent: `Certo: ${i.certo.toLowerCase()}` })), nota(i.regras), nota(i.acertou))))),
-  criar('p', { className: 'nota', textContent: `Feita em ${new Date(ultima.quando).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}, em ${Math.round(ultima.segundos)} s, com ${ultima.uso.pedidos} perguntas à IA.${loja.medicoes.length > 1 ? ` Provas anteriores: ${loja.medicoes.slice(1, 6).map((m) => `${m.itens.filter((i) => i.acertou).length}/${m.itens.length}`).join(', ')}.` : ''}` }),
+  criar('p', { className: 'nota', textContent: `Feita em ${new Date(ultima.quando).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: FUSO })}, em ${Math.round(ultima.segundos)} s, com ${ultima.uso.pedidos} perguntas à IA.${loja.medicoes.length > 1 ? ` Provas anteriores: ${loja.medicoes.slice(1, 6).map((m) => `${m.itens.filter((i) => i.acertou).length}/${m.itens.length}`).join(', ')}.` : ''}` }),
   criar('div', { className: 'ajustes' }, botao)))
 }
 
