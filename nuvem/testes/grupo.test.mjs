@@ -116,6 +116,20 @@ test('cada conversa tem as suas mensagens, ordens, projeto e situação', async 
   assert.equal((await pedir('GET', '/api/mensagens?conversa=99', cookie)).status, 404)
 })
 
+test('fluxo: a equipe conta cada passo, o dono vê, e um pedido novo começa do zero', async () => {
+  const passo = (n, mais) => pedir('PUT', '/api/fluxo?conversa=1', { ...motor, corpo: { passo: n, no: 'back_end', quem: 'bento', inicio: false, tarefas: [], ...mais } })
+  const ver = async () => (await (await pedir('GET', '/api/fluxo?conversa=1', cookie)).json()).map((p) => [p.passo, p.tarefas.length])
+  assert.equal((await pedir('GET', '/api/fluxo')).status, 401)
+  assert.equal((await pedir('PUT', '/api/fluxo', { ...cookie, corpo: { passo: 1, quem: 'bento', tarefas: [] } })).status, 404)
+  assert.equal((await passo(1, { quem: 'dono' })).status, 400)
+  assert.equal((await passo(1, { inicio: true })).status, 200)
+  await passo(2)
+  await passo(2, { tarefas: [{ nome: 'Tabela itens', s: 'agora', nota: '' }] }) // o mesmo passo só muda
+  assert.deepEqual(await ver(), [[1, 0], [2, 1]])
+  await passo(5, { inicio: true })
+  assert.deepEqual(await ver(), [[5, 0]])
+})
+
 test('loja: o cliente compra, o dia passa, a equipe propõe e só o dono aprova', async () => {
   const ver = async () => (await pedir('GET', '/api/loja', cookie)).json()
   const produto = async (id) => (await ver()).produtos.find((p) => p.id === id)

@@ -42,6 +42,13 @@ class Grupo:
         """Também serve de sinal de vida: sem ele a nuvem acha que a equipe parou."""
         self._enviar("PUT", "/api/situacao", json={"quem": quem, "fazendo": fazendo})
 
+    def fluxo(self, passo: dict) -> None:
+        """A tela Fluxo é só para ver: se este aviso se perder, o trabalho segue."""
+        try:
+            self._enviar("PUT", "/api/fluxo", json=passo, timeout=5)
+        except httpx.HTTPError:
+            pass
+
     def foto(self, jpeg: bytes) -> int:
         return self._enviar("POST", "/api/fotos", content=jpeg, headers={"Content-Type": "image/jpeg"}).json()["id"]
 

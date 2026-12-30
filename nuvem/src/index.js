@@ -18,6 +18,7 @@ const ACORDANDO = 3 * 60_000
 const ERROS_POR_IP = 8 // por 15 minutos
 const ERROS_NO_TOTAL = 60
 const FOTOS_GUARDADAS = 120
+const PASSOS_GUARDADOS = 60 // por conversa, na tela Fluxo
 const CONVERSAS_MAXIMO = 200
 const RETOMADAS_POR_DIA = 6 // quantas vezes a equipe tenta de novo sozinha quando a cota da IA volta
 
@@ -157,6 +158,7 @@ export default {
       if (extra.length > 20_000) return json({ erro: 'Grande demais.' }, 413)
       return json(await grupo.anotar({ conversa, quem: m.quem, texto, tipo: m.tipo, para: m.para ?? null, extra }), 201)
     }
+    if (rota === 'GET /api/fluxo') return json(await grupo.fluxo(conversa))
     if (rota === 'GET /api/pessoas') return json(await grupo.pessoas())
     const [, alguem] = url.pathname.match(/^\/api\/pessoas\/([a-z]+)$/) ?? []
     if (alguem && ['PUT', 'DELETE'].includes(request.method)) {
@@ -200,6 +202,14 @@ export default {
         const { quem: agente, fazendo } = await request.json()
         if (agente !== null && !AGENTES.includes(agente)) return json({ erro: 'Agente desconhecido.' }, 400)
         await grupo.mudarSituacao(conversa, agente, String(fazendo ?? '').slice(0, 120))
+        return json({ ok: true })
+      }
+      if (rota === 'PUT /api/fluxo') {
+        const texto = await request.text()
+        if (texto.length > 40_000) return json({ erro: 'Grande demais.' }, 413)
+        const p = JSON.parse(texto)
+        if (!Number.isSafeInteger(p.passo) || !AGENTES.includes(p.quem) || !Array.isArray(p.tarefas)) return json({ erro: 'Passo inválido.' }, 400)
+        await grupo.anotarPasso(conversa, p)
         return json({ ok: true })
       }
       if (rota === 'POST /api/fotos') {
@@ -253,6 +263,7 @@ export class Grupo extends DurableObject {
     this.sql('CREATE TABLE IF NOT EXISTS sessoes (resumo TEXT PRIMARY KEY, ate INTEGER NOT NULL)')
     this.sql('CREATE TABLE IF NOT EXISTS erros (ip TEXT NOT NULL, quando INTEGER NOT NULL)')
     this.sql('CREATE TABLE IF NOT EXISTS conversas (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT NOT NULL, criada_em INTEGER NOT NULL)')
+    this.sql('CREATE TABLE IF NOT EXISTS fluxo (conversa INTEGER NOT NULL, passo INTEGER NOT NULL, dados TEXT NOT NULL, PRIMARY KEY (conversa, passo))')
     this.separarPorConversa()
     if (!this.sql("SELECT 1 FROM pragma_table_info('conversas') WHERE name = 'grupo'").length) this.sql("ALTER TABLE conversas ADD COLUMN grupo TEXT NOT NULL DEFAULT 'dev'")
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('oi', 'oi'))
@@ -446,6 +457,19 @@ export class Grupo extends DurableObject {
     if (!fila.length) return
     this.gravar('retomadas', JSON.stringify({ dia: hoje, vezes: ja + 1 }))
     for (const c of fila) await this.acordar(c.id)
+  }
+
+  // ---------- fluxo ----------
+  // Cada passagem de uma pessoa pelo trabalho, com as tarefas dela. Um pedido novo começa do zero.
+  fluxo(conversa) {
+    return this.sql('SELECT dados FROM fluxo WHERE conversa = ? ORDER BY passo', conversa).map((l) => JSON.parse(l.dados))
+  }
+
+  anotarPasso(conversa, p) {
+    if (p.inicio) this.sql('DELETE FROM fluxo WHERE conversa = ? AND passo < ?', conversa, p.passo)
+    this.sql('INSERT INTO fluxo VALUES (?, ?, ?) ON CONFLICT (conversa, passo) DO UPDATE SET dados = excluded.dados', conversa, p.passo, JSON.stringify(p))
+    this.sql('DELETE FROM fluxo WHERE conversa = ? AND passo NOT IN (SELECT passo FROM fluxo WHERE conversa = ? ORDER BY passo DESC LIMIT ?)', conversa, conversa, PASSOS_GUARDADOS)
+    this.avisar({ fluxo: { conversa, ...p } })
   }
 
   // ---------- quem está trabalhando ----------

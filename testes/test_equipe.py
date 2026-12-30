@@ -25,7 +25,7 @@ APP = {"api.js": API_BOA, "index.html": ensaio.HTML, "estilo.css": ensaio.CSS, "
 
 class GrupoFalso:
     def __init__(self, ordens=()):
-        self.falas, self.extras, self.fotos, self.ordens = [], [], [], list(ordens)
+        self.falas, self.extras, self.fotos, self.ordens, self.passos = [], [], [], list(ordens), []
 
     def dizer(self, quem, texto, tipo="fala", para=None, **extra):
         self.falas.append((quem, tipo, para, texto))
@@ -38,6 +38,9 @@ class GrupoFalso:
         return "Marta: Quer fundo azul?"
 
     def trabalhando(self, *_): ...
+
+    def fluxo(self, passo):
+        self.passos.append(json.loads(json.dumps(passo)))
 
     def foto(self, jpeg):
         self.fotos.append(jpeg)
@@ -232,6 +235,38 @@ def test_documento_do_dono_chega_ao_agente_certo(tmp_path, monkeypatch):
     (tmp_path / "back-end.md").write_text("- Datas em ISO.", encoding="utf-8")
     assert "Use português." in a.documentos("lia") and "ISO" not in a.documentos("lia") and "nota" not in a.documentos("lia")
     assert "ISO" in a.documentos("bento")
+
+
+def ultimos(grupo):
+    """O último retrato de cada passagem, na ordem."""
+    return list({p["passo"]: p for p in grupo.passos}.values())
+
+
+def test_fluxo_mostra_as_tarefas_e_as_voltas():
+    _, grupo, _ = rodar(ensaio.IaDeEnsaio())
+    passos = ultimos(grupo)
+    assert [(p["no"], p["fim"]) for p in passos] == [
+        ("planejar", "certo"),
+        ("back_end", "certo"), ("revisar_back", "ruim"), ("back_end", "certo"), ("revisar_back", "certo"),
+        ("front_end", "certo"), ("revisar_front", "ruim"), ("front_end", "certo"), ("revisar_front", "certo"),
+        ("qa", "ruim"), ("back_end", "certo"), ("revisar_back", "certo"), ("qa", "certo"),
+        ("seguranca", "ruim"), ("back_end", "certo"), ("revisar_back", "certo"), ("qa", "certo"), ("seguranca", "certo"),
+        ("devops", "certo"), ("devops", "certo"),
+    ]  # fmt: skip
+    assert [p["inicio"] for p in passos].count(True) == 1
+    assert [t["nome"] for t in passos[1]["tarefas"]] == [
+        "Ler o plano", "Tabela itens", "Rota GET /api/itens", "Rota POST /api/itens", "Rota PUT /api/itens/:id", "Rota DELETE /api/itens/:id", "Entregar para a revisão",
+    ]  # fmt: skip
+    correcao = passos[14]  # a falha que a Íris achou entra na lista do Bento
+    assert correcao["volta"]["de"] == "iris" and correcao["tarefas"][1]["nome"].startswith("Corrigir:")
+    assert any(t["s"] == "ruim" for t in passos[13]["tarefas"])
+    assert all(t["s"] != "agora" for p in passos for t in p["tarefas"])  # nada fica girando depois que acaba
+    assert all(t["s"] != "falta" for p in passos if p["fim"] == "certo" for t in p["tarefas"])
+
+
+def test_fluxo_fora_do_ar_nao_para_a_equipe():
+    grupo = Grupo(cliente=httpx.Client(base_url="http://grupo", transport=httpx.MockTransport(lambda p: httpx.Response(404))))
+    grupo.fluxo({"passo": 1})
 
 
 def test_marta_desempata_quando_o_teste_cobra_o_que_o_plano_nao_diz():

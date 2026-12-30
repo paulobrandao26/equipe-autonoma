@@ -39,6 +39,7 @@ Cada agente é um pedido ao modelo de IA com um papel, regras e um formato de re
 | Parte | Onde está |
 |---|---|
 | Caminho do trabalho e as voltas (LangGraph) | `motor/grafo.py` |
+| O que a tela Fluxo mostra ao vivo | `motor/passos.py` e `nuvem/public/fluxo.js` |
 | A equipe da loja (LangGraph) | `motor/loja.py` |
 | Papel e regras de cada agente | `motor/agentes.py` |
 | Conversa com o modelo de IA | `motor/ia.py` |

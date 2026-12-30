@@ -157,7 +157,7 @@ class Oficina:
         except (Empty, OSError, ValueError):
             return falha
 
-    def usar_no_navegador(self, roteiro: list[dict]) -> tuple[list[str], bytes | None]:
+    def usar_no_navegador(self, roteiro: list[dict], aviso=lambda passo, erro: None) -> tuple[list[str], bytes | None]:
         """Abre o app num navegador de verdade e segue o roteiro do QA. Devolve os problemas e uma foto da tela."""
         from playwright.sync_api import Error, expect, sync_playwright
 
@@ -216,7 +216,9 @@ class Oficina:
                         foto = pagina.screenshot(type="jpeg", quality=70)
                         feito = {"nao_ver_texto": f'fazer "{valor}" sair da tela', "ver_marcado": f"ver {alvo} marcado", "ver_desmarcado": f"ver {alvo} desmarcado", "preencher": f"preencher {alvo}", "clicar": f"clicar em {alvo}", "ver_texto": f'ver "{valor}" na tela'}
                         problemas.append(f"não consegui {feito.get(acao, acao)}: {str(erro).splitlines()[0][:160]}")
+                        aviso(passo, f"Não consegui {feito.get(acao, acao)}")
                         break
+                    aviso(passo, "")
                 pagina.wait_for_timeout(300)
                 largura = pagina.evaluate("document.documentElement.scrollWidth")
                 if largura > 392:

@@ -60,7 +60,7 @@
   <header>
     <div id="topo"><button id="abrir-conversas">Conversas<i id="novidades" hidden></i></button><h1 id="nome-conversa"></h1><button id="abrir-projetos">Projetos</button></div>
     <nav id="equipe" aria-label="Quem está no grupo"></nav>
-    <div id="agora"><p id="situacao" role="status"></p><button id="parar" hidden>Parar</button></div>
+    <div id="agora"><p id="situacao" role="status"></p><button id="ver-fluxo" class="forte">Ver o fluxo</button><button id="parar" hidden>Parar</button></div>
   </header>
   <main id="conversa" tabindex="-1"><ol id="mensagens" role="log"></ol></main>
   <button id="descer" class="forte" hidden>Ver as novas</button>
@@ -74,6 +74,24 @@
 </div>
 <div id="aviso" role="status" popover="manual"></div>
 
+<dialog id="fluxo" aria-labelledby="fx-titulo">
+  <header><button id="fx-voltar">Conversa</button><div><h2 id="fx-titulo">Fluxo da equipe</h2><p id="fx-situacao" role="status"></p></div><button id="fx-vivo" class="forte" hidden>Ao vivo</button></header>
+  <div id="fx-corpo">
+    <form id="fx-pedir"><label for="fx-ideia" id="fx-rotulo"></label><div><input id="fx-ideia" maxlength="2000" autocomplete="off" placeholder="Quero uma lista de tarefas do dia"><button class="forte">Iniciar</button></div></form>
+    <div id="fx-pergunta" role="status" hidden></div>
+    <div id="fx-mapa">
+      <svg id="fx-linhas" aria-hidden="true"></svg>
+      <ol id="fx-etapas"></ol>
+      <svg id="fx-volta" aria-hidden="true"></svg>
+      <div id="fx-pacote" hidden><svg viewBox="0 0 42 42" aria-hidden="true"><path d="M5 13 21 5l16 8v17l-16 8-16-8z"/><path d="M5 13l16 8 16-8M21 21v17"/></svg><span></span></div>
+      <section id="fx-painel" aria-label="O que está sendo feito" hidden>
+        <header><div id="fx-foto"></div><div><h3 id="fx-nome"></h3><p id="fx-papel"></p></div><button id="fx-fechar">Ver o mapa</button></header>
+        <p id="fx-balao"><span id="fx-fala"></span></p><div id="fx-rola"><ol id="fx-lista"></ol></div>
+        <footer><span id="fx-conta"></span><span id="fx-tempo"></span></footer>
+      </section>
+    </div>
+  </div>
+</dialog>
 <dialog id="arquivo" class="painel" aria-labelledby="nome-arquivo">
   <header><h2 id="nome-arquivo"></h2><button id="fechar">Fechar</button></header>
   <pre tabindex="0"><code></code></pre>

@@ -1,3 +1,4 @@
+import { abrirFluxo, buscarFluxo, ligarFluxo, receberPasso, situarFluxo, trocarFluxo } from './fluxo.js'
 import { buscarLoja, cartaoProposta, desenharFaixa, ligarLoja, temLoja } from './loja.js'
 import { conferirNome, corDe, topoDe, desenhoDe, nomear, pessoa, PESSOAS, rostos } from './pessoas.js'
 
@@ -60,6 +61,7 @@ export async function pedir(caminho, opcoes) {
 }
 // Quase tudo é da conversa aberta; o número dela vai no endereço.
 const daqui = (caminho) => `${caminho}${caminho.includes('?') ? '&' : '?'}conversa=${atual}`
+export const pedirDaqui = (caminho) => pedir(daqui(caminho))
 export const enviar = (caminho, corpo) =>
   pedir(caminho, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
 
@@ -203,6 +205,14 @@ function opcoes(m) {
   return criar('div', { className: 'opcoes' }, ...m.extra.opcoes.map((o) => criar('button', { textContent: o, onclick: () => mandar(o) })))
 }
 
+// O que a equipe disse por último ao dono, para a tela Fluxo mostrar sem ele precisar voltar à conversa.
+export function ultimaParaODono() {
+  const m = [...mensagens.values()].at(-1)
+  if (m?.para !== 'dono' || enviando.size) return null
+  const link = m.tipo === 'entrega' && endereco(m.extra.endereco)
+  return { id: m.id, quem: m.quem, texto: m.texto, opcoes: opcoes(m), link: link && criar('a', { className: 'abrir', href: link, target: '_blank', rel: 'noopener', textContent: 'Abrir o app' }) }
+}
+
 function anexos(m) {
   const { extra, tipo } = m
   const partes = []
@@ -318,6 +328,7 @@ function receber(m) {
   if (m.quem === 'dono') enviando.delete([...enviando].find((p) => p.texto === m.texto))
   mensagens.set(m.id, m)
   desenharTudo()
+  situarFluxo(situacao)
   if (estavaColado || m.quem === 'dono') descer()
   else $('descer').hidden = false
 }
@@ -373,6 +384,8 @@ function mostrarSituacao(nova = situacao) {
   else if (situacao.quem) $('situacao').textContent = `${nome(situacao.quem)} está ${situacao.fazendo}`
   else $('situacao').textContent = grupo === 'dev' ? 'Equipe esperando a sua ordem' : 'Equipe em espera'
   $('parar').hidden = !situacao.quem
+  $('ver-fluxo').hidden = grupo !== 'dev'
+  situarFluxo(situacao)
   $('agora').classList.toggle('espera', !situacao.quem && !filtro)
 }
 
@@ -483,8 +496,11 @@ $('escrever').addEventListener('submit', (evento) => {
 })
 $('parar').addEventListener('click', () => mandar('Parar'))
 
+let pedi = 0 // quando o dono mandou a última ordem por esta tela
+export const enviarOrdem = (texto) => mandar(texto)
 async function mandar(texto) {
   const de = atual
+  pedi = Date.now()
   if (filtro) filtrar(filtro) // volta para a conversa toda, senão a ordem some da tela
   const pendente = { texto }
   enviando.add(pendente)
@@ -761,13 +777,14 @@ $('pedir-projeto').addEventListener('click', () => {
 // ---------- ao vivo ----------
 async function atualizar() {
   const de = atual
-  const [{ mensagens: novas, situacao: agora }, lista] = await Promise.all([
-    pedir(daqui(`/api/mensagens?depois=${Math.max(0, ...mensagens.keys())}`)), pedir('/api/conversas')])
+  const [{ mensagens: novas, situacao: agora }, lista, passos] = await Promise.all([
+    pedir(daqui(`/api/mensagens?depois=${Math.max(0, ...mensagens.keys())}`)), pedir('/api/conversas'), buscarFluxo()])
   conversas = new Map(lista.map((c) => [c.id, c]))
   desenharConversas()
   if (de !== atual) return // trocou de conversa enquanto esperava
   novas.forEach((m) => mensagens.set(m.id, m))
   desenharTudo()
+  trocarFluxo(passos)
   mostrarSituacao(agora)
   if (novas.length) descer()
 }
@@ -775,7 +792,7 @@ async function atualizar() {
 // Uma atualização do grupo derruba a ligação. Ao voltar, a página se recarrega se o programa mudou.
 let versao
 async function conferirVersao() {
-  const etag = (await Promise.all(['app.js', 'loja.js', 'pessoas.js', 'estilo.css'].map((a) => fetch(a, { method: 'HEAD', cache: 'no-cache' })))).map((r) => r.headers.get('ETag')).join()
+  const etag = (await Promise.all(['app.js', 'fluxo.js', 'loja.js', 'pessoas.js', 'estilo.css'].map((a) => fetch(a, { method: 'HEAD', cache: 'no-cache' })))).map((r) => r.headers.get('ETag')).join()
   if (versao && etag && etag !== versao && !gravador && !$('texto').value && !enviando.size) location.reload()
   versao ??= etag
 }
@@ -788,6 +805,12 @@ function ligar() {
     if (data === 'oi') return
     const novidade = JSON.parse(data)
     if (novidade.mensagem) receber(novidade.mensagem)
+    if (novidade.fluxo?.conversa === atual) {
+      // Quem acabou de mandar a ordem vê o fluxo abrir sozinho, a não ser que já esteja fazendo outra coisa.
+      const livre = !document.querySelector('dialog[open]') && !$('texto').value && !gravador && !document.hidden
+      if (novidade.fluxo.inicio && !novidade.fluxo.fim && Date.now() - pedi < 600_000 && livre && grupo === 'dev') { pedi = 0; abrirFluxo() }
+      receberPasso(novidade.fluxo)
+    }
     if (novidade.pessoas) conhecer(novidade.pessoas)
     if (novidade.situacao?.conversa === atual) mostrarSituacao(novidade.situacao)
     if (novidade.loja && (grupo === 'loja' || temLoja())) buscarLoja().then(() => grupo === 'loja' && desenharTudo())
@@ -840,4 +863,6 @@ async function abrir() {
   ligar()
 }
 ligarLoja()
+ligarFluxo()
+$('fluxo').addEventListener('close', () => { pedi = 0 }) // fechou porque quis: não abre de novo sozinho
 abrir()

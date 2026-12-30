@@ -12,6 +12,7 @@ import agentes as a
 from estante import Estante
 from grupo import NA_NUVEM
 from oficina import TELAS, Oficina, conferir
+from passos import Passo, nome_da_rota, nome_do_gesto, nomes_dos_testes, partes_da_api, partes_da_tela
 from pessoas import nome, nomear
 
 PUBLICAR = re.compile(r"^\s*(pode\s+)?(publicar|publica|publique)\s*[.!]*\s*$", re.I)
@@ -72,7 +73,7 @@ def relatorio_de_seguranca(itens: list[dict], achados: list[str]) -> str:
     ]) + "\n"  # fmt: skip
 
 
-def conferir_rotas(plano: dict, arquivos: dict[str, str]) -> list[str]:
+def conferir_rotas(plano: dict, arquivos: dict[str, str], aviso=lambda rota, status, certo: None) -> list[str]:
     """Chama cada rota de verdade com o exemplo do plano, antes de qualquer opinião da IA."""
     problemas, id_criado = [], None
     ordem = {"POST": 0, "GET": 1, "PUT": 2, "DELETE": 3}
@@ -81,13 +82,16 @@ def conferir_rotas(plano: dict, arquivos: dict[str, str]) -> list[str]:
             try:
                 corpo = json.loads(rota["exemplo_corpo"]) if rota["exemplo_corpo"].strip() else None
             except ValueError:
+                aviso(rota, None, True)
                 continue  # exemplo malfeito no plano não é culpa de quem programou
             if ":" in rota["caminho"] and id_criado is None:
+                aviso(rota, None, True)
                 continue
             caminho = re.sub(r":\w+", str(id_criado), rota["caminho"])
             r = oficina.pedir_api(rota["metodo"], caminho, corpo)
             if rota["metodo"] == "POST" and isinstance(r["corpo"], dict):
                 id_criado = r["corpo"].get("id", id_criado)
+            aviso(rota, r["status"], r["status"] == rota["sucesso"])
             if r["status"] != rota["sucesso"]:
                 problemas.append(f"{rota['metodo']} {caminho} com {em_json(corpo)} devolveu {r['status']} {em_json(r['corpo'])[:200]}. O plano pede {rota['sucesso']}.")
     return problemas
@@ -169,9 +173,27 @@ class Equipe:
             return ""
         return "\n\nSeu trabalho voltou. Corrija isto e mantenha o resto:\n" + "\n".join(f"- {c}" for c in volta["correcoes"])
 
+    def _passo(self, e: Estado, no: str, quem: str, *tarefas) -> Passo:
+        volta = e.get("volta")
+        return Passo(self.grupo, no, quem, tarefas, volta if volta and volta["para"] == quem else None)
+
+    def _comecar_parte(self, e: Estado, no: str, quem: str, primeira: str, tarefa: str, dividir) -> tuple[Passo, list]:
+        """Quando o trabalho volta, a lista mostra o que corrigir, e não o app inteiro de novo."""
+        volta = e.get("volta")
+        if volta and volta["para"] == quem:
+            primeira, nota = "Ler o que precisa mudar", ""
+            partes = [f"Corrigir: {c}" for c in volta["correcoes"][: 1 if volta["de"] == "qa" else 6]]
+        else:
+            nota, partes = e["plano"].get(tarefa, ""), dividir(e["plano"])
+        p = self._passo(e, no, quem, primeira)
+        p.feita(primeira, nota)
+        p.juntas(*partes)
+        return p, partes
+
     # ---------- pessoas ----------
     def planejar(self, e: Estado) -> dict:
         self.grupo.trabalhando("marta", "montando o plano")
+        p = Passo(self.grupo, "planejar", "marta", [("Entender o seu pedido e montar o plano", e["pedidos"][-1])], inicio=True)
         antes, plano = self._plano(e)
         base = plano["base"] if self.estante and self.estante.tem(plano["base"]) else ""
         if base and not plano["novo"] and base != e.get("plano", {}).get("apelido"):
@@ -189,6 +211,12 @@ class Equipe:
             while self.estante.tem(livre) or livre in ocupados:  # app novo nunca ocupa a pasta nem o endereço de outro
                 livre, n = f"{plano['apelido']}-{n}", n + 1
             plano["apelido"] = livre
+        p.feita("Entender o seu pedido e montar o plano")
+        p.feita(f"Dar um nome ao app: {plano['nome']}", plano["resumo"])
+        p.feita(f"Definir o banco: {len(plano['tabelas'])} tabela{'s' * (len(plano['tabelas']) != 1)}", ", ".join(t.split("(")[0].strip() for t in plano["tabelas"]))
+        p.feita(f"Combinar a API: {len(plano['rotas'])} rota{'s' * (len(plano['rotas']) != 1)}", ", ".join(nome_da_rota(r) for r in plano["rotas"]))
+        p.feita("Listar o que o app precisa fazer", ", ".join(plano["criterios"]))
+        p.terminar(plano["mensagem"])
         self.grupo.dizer("marta", plano["mensagem"], tipo="plano", para="dono", plano={k: plano[k] for k in ("nome", "resumo", "criterios")})
         return {
             "plano": plano,
@@ -208,8 +236,15 @@ class Equipe:
         plano = self.ia.pedir("marta", f"{a.MARTA}\n{a.PLANEJAR}{a.documentos('marta')}", self._pedido(e) + antes + lista, a.PLANO, teto=2500)
         return antes, plano
 
+    def _entregar_partes(self, p: Passo, partes: list, ultima: str, nota: str, fala: str) -> None:
+        for parte in partes:
+            p.feita(parte[0] if isinstance(parte, tuple) else parte)
+        p.feita(ultima, nota)
+        p.terminar(fala)
+
     def back_end(self, e: Estado) -> dict:
         self.grupo.trabalhando("bento", "escrevendo a API")
+        p, partes = self._comecar_parte(e, "back_end", "bento", "Ler o plano", "tarefa_back", partes_da_api)
         # Com o teste à vista, ele corrige o que falhou em vez de adivinhar.
         nomes = ("api.js", "api.teste.mjs") if (e.get("volta") or {}).get("de") == "qa" else ("api.js",)
         pergunta = f"{self._contexto(e)}\n\n{blocos(e['arquivos'], *nomes)}{self._correcoes(e, 'bento')}"
@@ -217,23 +252,43 @@ class Equipe:
             exemplo = self.estante.abrir(e["base"])["arquivos"]["api.js"]
             pergunta += f"\n\nAPI de um app anterior que passou nos testes. Sirva-se do jeito, mas siga o plano de agora:\n{exemplo[:6000]}"
         r = self.ia.pedir("bento", a.BENTO + a.documentos("bento"), pergunta, a.BACK)
+        self._entregar_partes(p, partes, "Entregar para a revisão", "api.js", r["mensagem"])
         self.grupo.dizer("bento", r["mensagem"], tipo="codigo", para="marta", arquivos=["api.js"])
         return {"arquivos": {**e["arquivos"], "api.js": r["api_js"]}}
 
     def front_end(self, e: Estado) -> dict:
         self.grupo.trabalhando("lia", "desenhando as telas")
+        p, partes = self._comecar_parte(e, "front_end", "lia", "Ler o plano e a API pronta", "tarefa_front", partes_da_tela)
         pergunta = f"{self._contexto(e)}\n\n{blocos(e['arquivos'], 'api.js', *TELAS)}{self._correcoes(e, 'lia')}"
         r = self.ia.pedir("lia", a.LIA + a.documentos("lia"), pergunta, a.FRONT, teto=5000)
+        self._entregar_partes(p, partes, "Entregar para a revisão", ", ".join(TELAS), r["mensagem"])
         self.grupo.dizer("lia", r["mensagem"], tipo="codigo", para="marta", arquivos=list(TELAS))
         novos = {"index.html": r["index_html"], "estilo.css": r["estilo_css"], "tela.js": r["tela_js"]}
         return {"arquivos": {**e["arquivos"], **novos}, "front_feito": True}
 
     def _revisar(self, e: Estado, quem: str, nomes: tuple[str, ...]) -> dict:
         self.grupo.trabalhando("marta", nomear(f"revisando o trabalho {'do Bento' if quem == 'bento' else 'da Lia'}"))
+        regras, ler = "Conferir as regras de segurança do código", "Ler o código e comparar com o plano"
+        rotas = [f"Chamar {nome_da_rota(r)}" for r in e["plano"]["rotas"]] if quem == "bento" else []
+        passo = Passo(self.grupo, "revisar_back" if quem == "bento" else "revisar_front", "marta", [regras, *rotas, ler])
         problemas = [p for n in nomes for p in conferir(n, e["arquivos"].get(n, ""))]
         if problemas:  # regra fixa quebrada: nem precisa gastar IA
+            passo.falhou(regras, problemas[0])
+            passo.terminar("Isso quebra uma regra do projeto.", certo=False)
             return self._devolver(e, "marta", quem, problemas, f"{nome(quem)}, isso quebra uma regra do projeto. Arruma, por favor.")
-        if quem == "bento" and (problemas := conferir_rotas(e["plano"], e["arquivos"])):
+        passo.feita(regras, "Nenhuma regra quebrada")
+
+        def chamada(rota: dict, status: int | None, certo: bool) -> None:
+            tarefa = f"Chamar {nome_da_rota(rota)}"
+            if status is None:
+                passo.feita(tarefa, "Não dava para chamar sozinha. Fica para os testes.", s="pulada")
+            elif certo:
+                passo.feita(tarefa, f"Respondeu {status}, como no plano")
+            else:
+                passo.falhou(tarefa, f"Respondeu {status}. O plano pede {rota['sucesso']}.")
+
+        if quem == "bento" and (problemas := conferir_rotas(e["plano"], e["arquivos"], chamada)):
+            passo.terminar("Nem todas as rotas responderam como combinado.", certo=False)
             return self._devolver(e, "marta", "bento", problemas, f"{nome('bento')}, chamei as rotas com os exemplos do plano e nem todas responderam como combinado.")
         ordens = self.ordens(e, com_publicar=False)  # o dono pode falar no meio do trabalho
         pedidos = e["pedidos"] + ordens
@@ -246,7 +301,11 @@ class Equipe:
             a.REVISAO, teto=1500,
         )  # fmt: skip
         if not r["aprovado"] and r["correcoes"]:
+            passo.falhou(ler, r["correcoes"][0])
+            passo.terminar(r["mensagem"], certo=False)
             return {"pedidos": pedidos, **self._devolver(e, "marta", quem, r["correcoes"], r["mensagem"])}
+        passo.feita(ler, "Cumpre o plano")
+        passo.terminar(r["mensagem"])
         self.grupo.dizer("marta", r["mensagem"], tipo="aprovado", para=quem)
         return {"pedidos": pedidos, "volta": None}
 
@@ -256,37 +315,51 @@ class Equipe:
     def revisar_front(self, e: Estado) -> dict:
         return self._revisar(e, "lia", TELAS)
 
-    def _escrever_testes(self, e: Estado) -> dict:
+    def _escrever_testes(self, e: Estado, p: Passo) -> dict:
         self.grupo.trabalhando("teo", "escrevendo os testes")
         antigos = ["api.teste.mjs"] if (e.get("volta") or {}).get("para") == "teo" else []
         codigo = blocos(e["arquivos"], "api.js", "index.html", "tela.js", *antigos)
         r = self.ia.pedir("teo", a.TEO + a.documentos("teo"), f"{self._contexto(e)}\n\n{codigo}{self._correcoes(e, 'teo')}", a.TESTES, teto=3500)
         novo = {"arquivos": {**e["arquivos"], "api.teste.mjs": r["testes"]}, "roteiro": r["roteiro"]}
         if problemas := conferir("api.teste.mjs", r["testes"]):
+            p.falhou("Escrever os testes", problemas[0])
+            p.terminar("Meu teste saiu errado. Vou refazer.", certo=False)
             return {**novo, **self._devolver(e, "teo", "teo", problemas, "Meu teste saiu errado. Vou refazer.")}
         self.grupo.dizer("teo", r["mensagem"], tipo="codigo", para="marta", arquivos=["api.teste.mjs"])
         return {**novo, "volta": None, "testes_prontos": True}
 
     def qa(self, e: Estado) -> dict:
         novo = {}
+        p = self._passo(e, "qa", "teo", *([] if e.get("testes_prontos") else ["Escrever os testes"]))
         if not e.get("testes_prontos"):
-            novo = self._escrever_testes(e)
+            novo = self._escrever_testes(e, p)
             if novo["volta"]:
                 return novo
+            p.feita("Escrever os testes", "Tentam quebrar o app de propósito")
         e = {**e, **novo}
         self.grupo.trabalhando("teo", "rodando os testes")
         extra = {}
+        testes = [f"Teste: {n}" for n in nomes_dos_testes(e["arquivos"]["api.teste.mjs"])]
+        p.juntas(*testes)
         with Oficina(e["arquivos"]) as oficina:
             ok, saida = oficina.testar()
+            for teste in testes:
+                if not ok and re.search(rf"(✖|not ok \d+ -) {re.escape(teste.removeprefix('Teste: '))}", saida):
+                    p.falhou(teste, "Não passou")
+                elif ok:
+                    p.feita(teste)
             erro = "" if ok else "Testes da API:\n" + resumo_do_erro(saida)
             if ok:
                 self.grupo.trabalhando("teo", "usando o app no navegador")
-                falhas, foto = oficina.usar_no_navegador(e["roteiro"])
+                p.incluir(*(nome_do_gesto(g) for g in e["roteiro"][:16]))
+                p.feita("Abrir o app no navegador")
+                falhas, foto = oficina.usar_no_navegador(e["roteiro"], lambda g, erro: p.falhou(nome_do_gesto(g), erro) if erro else p.feita(nome_do_gesto(g)))
                 erro = "App no navegador:\n" + "\n".join(falhas) if falhas else ""
                 if foto:
                     extra["foto"] = self.grupo.foto(foto)
         if not erro:
             quantos = len(re.findall(r"\btest\s*\(", e["arquivos"]["api.teste.mjs"]))
+            p.terminar(f"Rodei {quantos} testes da API e usei o app no navegador. Passou tudo.")
             self.grupo.dizer("teo", f"Rodei {quantos} testes da API e usei o app no navegador. Passou tudo.", tipo="aprovado", para="marta", **extra)
             return {**novo, "volta": None}
         if extra:
@@ -302,19 +375,33 @@ class Equipe:
             f"{self._contexto(e)}\n\nErro:\n{erro}\n\nRoteiro: {em_json(e['roteiro'])}\n\n{blocos(e['arquivos'], 'api.js', 'index.html', 'tela.js', 'api.teste.mjs')}",
             a.CULPA, teto=1500,
         )  # fmt: skip
+        p.falhou("Descobrir de quem é a falha", julgado["correcao"])
+        p.terminar(julgado["mensagem"], certo=False)
         volta = self._devolver(e, juiz, julgado["quem"], [julgado["correcao"], erro], julgado["mensagem"], origem_qa=True)
         return {**novo, **volta, "falhas_qa": falhas_qa, "testes_prontos": julgado["quem"] != "teo"}
 
     def seguranca(self, e: Estado) -> dict:
         self.grupo.trabalhando("iris", "procurando falhas")
+        regras = "Procurar senha, chave e código perigoso"
+        p = Passo(self.grupo, "seguranca", "iris", [regras])
         for arquivo in ("api.js", *TELAS):  # as regras fixas valem de novo, no código que vai ao ar
             if problemas := conferir(arquivo, e["arquivos"].get(arquivo, "")):
                 quem = "bento" if arquivo == "api.js" else "lia"
+                p.falhou(regras, problemas[0])
+                p.terminar("Achei um problema de segurança antes de publicar.", certo=False)
                 return self._devolver(e, "iris", quem, problemas, "Achei um problema de segurança antes de publicar.")
-        respostas, mensagem = self._conferir_itens(e)
+        p.feita(regras, "Nada encontrado")
         itens = a.itens_de_seguranca()
+        p.juntas(*itens.values())
+        respostas, mensagem = self._conferir_itens(e)
         lista = [{"numero": n, "item": item, **respostas[n]} for n, item in itens.items()]
         falhas = [i for i in lista if i["situacao"] == "falhou"]
+        for i in lista:
+            if i["situacao"] == "falhou":
+                p.falhou(i["item"], i["prova"])
+            else:
+                p.feita(i["item"], i["prova"], s="feita" if i["situacao"] == "passou" else "pulada")
+        p.terminar(mensagem, certo=not falhas)
         achados = e.get("achados", []) + [f"{i['numero']}. {i['item']} {i['prova']}" for i in falhas]
         relatorio = {"arquivos": {**e["arquivos"], "relatorio.md": relatorio_de_seguranca(lista, achados)}, "achados": achados}
         if falhas:
@@ -352,16 +439,27 @@ class Equipe:
         return respostas, mensagem
 
     def devops(self, e: Estado) -> dict:
+        publicar_ja = os.getenv("PUBLICAR_SOZINHO") == "1"
+        p = Passo(self.grupo, "devops", "raul", ["Juntar o app pronto"])
+        p.feita("Juntar o app pronto", "API, telas, testes e relatório de segurança")
         if self.estante and (pasta := self.estante.guardar(e)):
+            p.feita("Separar o código para o GitHub", f"apps/{pasta}")
             self.grupo.dizer("raul", f"Separei o código para guardar em apps/{pasta}, no GitHub do dono.", para="marta")
-        if os.getenv("PUBLICAR_SOZINHO") != "1":
+        if not publicar_ja:
+            p.feita("Colocar no ar", "Só quando você tocar em Publicar", s="espera")
+            p.terminar("O pacote está pronto. Só coloco no ar quando você mandar.")
             self.grupo.dizer("raul", "O pacote está pronto. Só coloco no ar quando o dono mandar.", para="marta")
             return {"endereco": ""}
+        p.terminar("O pacote está pronto. Vou publicar.")
         return self.publicar_agora(e)
 
     def publicar_agora(self, e: Estado) -> dict:
         self.grupo.trabalhando("raul", "publicando o app")
+        enviar = "Enviar o app e abrir o endereço para conferir"
+        p = Passo(self.grupo, "devops", "raul", [enviar])
         endereco, mensagem = self.publicar(e["plano"]["apelido"], e["plano"]["nome"], e["arquivos"])
+        p.feita(enviar, endereco) if endereco else p.falhou(enviar, mensagem)
+        p.terminar(mensagem, certo=bool(endereco))
         self.grupo.dizer("raul", mensagem, tipo="aprovado" if endereco else "fala", para="marta", endereco=endereco)
         if endereco and self.estante:
             self.estante.guardar({**e, "endereco": endereco})
