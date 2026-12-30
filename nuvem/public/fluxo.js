@@ -367,7 +367,7 @@ function ordem(e, p) {
   const o = decide ? { de: 'marta', texto: 'O app está pronto e conferido. Pode ir ao ar?' } : p?.volta ? { de: p.volta.de, texto: p.volta.motivo } : p?.ordem?.texto && p.ordem, el = $('fx-ordem')
   el.hidden = !o || (e.quem === 'dono' && !decide)
   $('fx-resposta').hidden = decide
-  const chave = el.hidden ? '' : `${p.passo}`
+  const chave = el.hidden ? '' : `${e.no} ${p.passo}`
   if (el.dataset.de === chave) return
   el.dataset.de = chave
   el.classList.toggle('ruim', Boolean(p?.volta))

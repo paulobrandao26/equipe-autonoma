@@ -21,6 +21,8 @@ PUBLICAR = re.compile(r"^\s*(pode\s+)?(publicar|publica|publique)\s*[.!]*\s*$", 
 AGORA_NAO = re.compile(r"^\s*(não publicar|deixar para depois)\s*[.!]*\s*$", re.I)
 NAO_SEI = re.compile(r"^\s*(eu\s+)?não sei\b.{0,15}$", re.I)
 SO_PARA_ALGUNS = ("mensagem", "novo", "apelido", "chamados", "decisoes", "desenho", "banco")  # partes do plano que não vão na pergunta de todos
+SO_DA_TELA = ("criterios", "tarefa_front")
+FALA_DA_TELA = re.compile(r"front|\bHTML\b|\bCSS\b|interface|\btelas?\b", re.I)
 ORDENS = {
     "teo": "Téo, teste o app como um usuário faria e tente quebrar.",
     "iris": "Íris, procure falhas de segurança antes de publicar.",
@@ -206,8 +208,8 @@ class Equipe:
     def _pedido(self, e: Estado) -> str:
         return "Pedidos do dono (o último vale mais):\n" + "\n".join(f"- {p}" for p in e["pedidos"][-4:])
 
-    def _contexto(self, e: Estado) -> str:
-        plano = {k: v for k, v in e["plano"].items() if k not in SO_PARA_ALGUNS}
+    def _contexto(self, e: Estado, sem: tuple[str, ...] = ()) -> str:
+        plano = {k: v for k, v in e["plano"].items() if k not in (*SO_PARA_ALGUNS, *sem)}
         return f"{self._pedido(e)}\n\nPlano:\n{em_json(plano)}"
 
     def _devolver(self, e: Estado, de: str, para: str, correcoes: list[str], mensagem: str, origem_qa: bool = False, **extra) -> dict:
@@ -470,9 +472,12 @@ class Equipe:
         visiveis = [n for n in ("api.js", *nomes) if n != "estilo.css"]
         r = self.ia.pedir(
             "marta", f"{a.MARTA}\n{a.REVISAR}{a.documentos('marta')}",
-            f"{self._contexto(novo)}\n\nEntrega para revisar ({', '.join(nomes)}):\n{blocos(e['arquivos'], *dict.fromkeys(visiveis))}{aviso}",
+            f"{self._contexto(novo, SO_DA_TELA if quem == 'bento' else ())}\n\nEntrega para revisar ({', '.join(nomes)}):\n{blocos(e['arquivos'], *dict.fromkeys(visiveis))}{aviso}",
             a.REVISAO, teto=1500,
         )  # fmt: skip
+        if quem == "bento" and not r["aprovado"]:  # a tela ainda não existe: cobrar isso do Bento só gasta uma volta
+            r["correcoes"] = [c for c in r["correcoes"] if not FALA_DA_TELA.search(c)]
+            r["mensagem"] = r["mensagem"] if r["correcoes"] else nomear("A API cumpre o plano. As telas são com a Lia.")
         if not r["aprovado"] and r["correcoes"]:
             passo.falhou(ler, r["correcoes"][0])
             passo.terminar(r["mensagem"], certo=False)

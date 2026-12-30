@@ -328,6 +328,18 @@ def test_nome_da_tabela_e_resposta_do_teste():
     assert fim["fim"] == "entregue" and ".body" not in fim["arquivos"]["api.teste.mjs"]
 
 
+def test_bento_nao_volta_por_causa_da_tela():
+    class Apressada(ensaio.IaDeEnsaio):
+        def pedir(self, agente, sistema, mensagem, formato, teto=0, **_):
+            if formato is a.REVISAO and "Entrega para revisar (api.js)" in mensagem:
+                assert "Lista vazia" not in mensagem and '"criterios"' not in mensagem
+                return {"aprovado": False, "correcoes": ["Falta implementar a página front-end (HTML, CSS)."], "mensagem": "O front não foi entregue."}
+            return super().pedir(agente, sistema, mensagem, formato, teto)
+
+    fim, grupo, _ = rodar(Apressada())
+    assert fim["fim"] == "entregue" and not any("front não foi" in f[3] for f in grupo.falas)
+
+
 def test_banco_e_rotas_sao_conferidos_sem_ia():
     from grafo import conferir_banco, rotas_em_ordem
 
